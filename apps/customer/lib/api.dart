@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+const useEmailSignIn = bool.fromEnvironment('EMAIL_SIGN_IN');
+
 class ApiException implements Exception {
   ApiException(this.message);
   final String message;
@@ -22,8 +24,12 @@ class CustomerApi {
     required String name,
   }) async => (await _send(
     'POST',
-    '/api/v1/auth/otp/request',
-    body: {'phone': phone, 'role': 'customer', 'display_name': name},
+    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
+    body: {
+      useEmailSignIn ? 'email' : 'phone': phone,
+      'role': 'customer',
+      'display_name': name,
+    },
   )) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> verifyOtp({
@@ -33,8 +39,12 @@ class CustomerApi {
   }) async {
     final result = await _send(
       'POST',
-      '/api/v1/auth/otp/verify',
-      body: {'challenge_id': challengeId, 'phone': phone, 'otp': otp},
+      useEmailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
+      body: {
+        'challenge_id': challengeId,
+        useEmailSignIn ? 'email' : 'phone': phone,
+        'otp': otp,
+      },
     );
     token = result['access_token'] as String;
     return result;

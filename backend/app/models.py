@@ -38,7 +38,8 @@ class User(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    phone: Mapped[str] = mapped_column(String(13), unique=True, index=True)
+    phone: Mapped[str | None] = mapped_column(String(13), unique=True, index=True)
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)
     display_name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10), index=True)
     driver_approved: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -56,7 +57,8 @@ class OTPChallenge(Base):
     __tablename__ = "otp_challenges"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    phone: Mapped[str] = mapped_column(String(13), index=True)
+    phone: Mapped[str | None] = mapped_column(String(13), index=True)
+    email: Mapped[str | None] = mapped_column(String(254), index=True)
     role: Mapped[str] = mapped_column(String(10))
     display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     vehicle_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
