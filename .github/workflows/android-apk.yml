@@ -2,6 +2,16 @@ name: Android pilot release APKs
 
 on:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish a GitHub prerelease after both APK jobs pass'
+        type: boolean
+        required: true
+        default: false
+      release_tag:
+        description: 'Version tag (required only when publishing, e.g. pilot-v0.4.0)'
+        type: string
+        required: false
   pull_request:
     paths:
       - 'apps/customer/**'
@@ -42,10 +52,16 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --release --flavor pilot --dart-define=API_BASE_URL=${PILOT_API_BASE_URL}
+      - name: Name APK and create checksum
+        run: |
+          cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Customer.apk
+          sha256sum NammaRide-Customer.apk > NammaRide-Customer.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: namma-ride-customer-apk
-          path: apps/customer/build/app/outputs/flutter-apk/app-pilot-release.apk
+          path: |
+            apps/customer/NammaRide-Customer.apk
+            apps/customer/NammaRide-Customer.apk.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -75,10 +91,46 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: flutter build apk --release --flavor pilot --dart-define=API_BASE_URL=${PILOT_API_BASE_URL}
+      - name: Name APK and create checksum
+        run: |
+          cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Driver.apk
+          sha256sum NammaRide-Driver.apk > NammaRide-Driver.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: namma-ride-driver-apk
-          path: apps/driver/build/app/outputs/flutter-apk/app-pilot-release.apk
+          path: |
+            apps/driver/NammaRide-Driver.apk
+            apps/driver/NammaRide-Driver.apk.sha256
           if-no-files-found: error
           retention-days: 14
+
+  publish-prerelease:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release
+    needs: [customer-apk, driver-apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: test -n "$RELEASE_TAG"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: namma-ride-*-apk
+          path: release
+          merge-multiple: true
+      - name: Publish pilot prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: >-
+          gh release create "$RELEASE_TAG"
+          release/NammaRide-Customer.apk
+          release/NammaRide-Customer.apk.sha256
+          release/NammaRide-Driver.apk
+          release/NammaRide-Driver.apk.sha256
+          --prerelease
+          --title "Namma Ride $RELEASE_TAG"
+          --notes "Private Madurantakam pilot build. Bike taxi is demo-only. Payments and public operations are disabled. These builds use debug signing until an authorized release keystore is configured."
 

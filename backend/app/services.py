@@ -9,12 +9,18 @@ from app.config import get_settings
 from app.models import DriverLocation, Ride, RideDispatch, RideEvent, User
 from app.schemas import DriverLocationOut, DriverOut, RideOut
 
-BASE_FARE_PAISE = 5000
-PER_KM_PAISE = 1500
+FARE_RULES = {
+    "auto": (5000, 1500, 7000),
+    "car": (8000, 2200, 12000),
+    # Bike taxi remains demo-only and must not be enabled for public operations.
+    "bike": (3000, 1000, 5000),
+}
 
 
-def fare_for(distance_tenths_km: int) -> int:
-    return BASE_FARE_PAISE + (distance_tenths_km * PER_KM_PAISE + 5) // 10
+def fare_for(distance_tenths_km: int, vehicle_category: str = "auto") -> int:
+    base, per_km, minimum = FARE_RULES[vehicle_category]
+    calculated = base + (distance_tenths_km * per_km + 5) // 10
+    return max(minimum, calculated)
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -176,6 +182,10 @@ def ride_out(ride: Ride, *, include_location: bool = True) -> RideOut:
         estimated_distance_km=ride.distance_tenths_km / 10,
         estimated_fare_paise=ride.estimated_fare_paise,
         estimated_fare_rupees=ride.estimated_fare_paise / 100,
+        vehicle_category=ride.vehicle_category,
+        payment_status=ride.payment_status,
+        customer_rating=ride.customer_rating,
+        customer_feedback=ride.customer_feedback,
         status=ride.status,
         customer_id=ride.customer_id,
         driver=driver,

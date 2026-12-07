@@ -96,6 +96,18 @@ class Ride(Base):
         ),
         CheckConstraint("estimated_fare_paise >= 0", name="nonnegative_fare"),
         CheckConstraint("distance_tenths_km > 0", name="positive_distance"),
+        CheckConstraint(
+            "vehicle_category IN ('auto','car','bike')",
+            name="valid_vehicle_category",
+        ),
+        CheckConstraint(
+            "payment_status IN ('disabled','pending','paid','failed')",
+            name="valid_payment_status",
+        ),
+        CheckConstraint(
+            "customer_rating IS NULL OR (customer_rating >= 1 AND customer_rating <= 5)",
+            name="valid_customer_rating",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -111,6 +123,10 @@ class Ride(Base):
     dropoff_longitude: Mapped[float | None] = mapped_column(Float(), nullable=True)
     distance_tenths_km: Mapped[int] = mapped_column(Integer)
     estimated_fare_paise: Mapped[int] = mapped_column(Integer)
+    vehicle_category: Mapped[str] = mapped_column(String(10), default="auto")
+    payment_status: Mapped[str] = mapped_column(String(10), default="disabled")
+    customer_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer_feedback: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status: Mapped[str] = mapped_column(String(12), default="requested", index=True)
     cancellation_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(), server_default=func.now())

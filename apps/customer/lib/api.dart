@@ -48,6 +48,7 @@ class CustomerApi {
     required double pickupLongitude,
     required double dropoffLatitude,
     required double dropoffLongitude,
+    required String vehicleCategory,
   }) async => (await _send(
     'POST',
     '/api/v1/rides',
@@ -60,7 +61,28 @@ class CustomerApi {
       'pickup_longitude': pickupLongitude,
       'dropoff_latitude': dropoffLatitude,
       'dropoff_longitude': dropoffLongitude,
+      'vehicle_category': vehicleCategory,
     },
+  )) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> estimate({
+    required double distance,
+    required String vehicleCategory,
+  }) async => (await _send(
+    'POST',
+    '/api/v1/rides/estimate',
+    authenticated: true,
+    body: {
+      'estimated_distance_km': distance,
+      'vehicle_category': vehicleCategory,
+    },
+  )) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> rate(int id, int rating) async => (await _send(
+    'PATCH',
+    '/api/v1/rides/$id/rating',
+    authenticated: true,
+    body: {'rating': rating},
   )) as Map<String, dynamic>;
 
   Future<List<Map<String, dynamic>>> rides() async =>

@@ -387,7 +387,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   Widget requestCard(Map<String, dynamic> ride) => Card(
     child: ListTile(
       title: Text('${ride['pickup']} → ${ride['dropoff']}'),
-      subtitle: Text('Demo estimate ₹${ride['estimated_fare_rupees']}'),
+      subtitle: Text(
+        '${ride['vehicle_category'] ?? 'auto'} · Demo estimate ₹${ride['estimated_fare_rupees']}',
+      ),
       trailing: Wrap(
         children: [
           TextButton(
@@ -413,7 +415,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     return Card(
       child: ListTile(
         title: Text('#${ride['id']} · ${ride['status']}'),
-        subtitle: Text('${ride['pickup']} → ${ride['dropoff']}'),
+        subtitle: Text(
+          '${ride['pickup']} → ${ride['dropoff']}\n${ride['vehicle_category'] ?? 'auto'} · ₹${ride['estimated_fare_rupees']}',
+        ),
         trailing: Wrap(
           children: [
             IconButton(
