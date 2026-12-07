@@ -11,7 +11,7 @@ Status date: 2026-12-07. Branch: `production/pilot-readiness`.
 | Secure pilot OTP in production | BLOCKED | Read-only production probe returned 404; approved backend build/migration is required. |
 | Admin deployment automation | COMPLETED AND VERIFIED | Atomic releases, host verification, lock, rollback and HTTPS/CORS health checks; latest audited run succeeded. |
 | Production API/Admin availability | COMPLETED AND VERIFIED | HTTPS readiness and Admin HTML probes passed on 2026-12-07. |
-| Current downloadable APKs | BLOCKED | Prior artifacts expired; new workflow is ready but must run successfully. |
+| Current downloadable APKs | COMPLETED AND VERIFIED | GitHub Actions run 47845741223 built and uploaded separate Customer/Driver artifacts with checksums; expires 2026-12-21. |
 | Android signing | IMPLEMENTED BUT NOT VERIFIED | Pilot release-mode APKs use debug signing; protected release keystore not authorized/configured. |
 | Payments/public operations | COMPLETED AND VERIFIED | Disabled; no payment processor exists. Bike is labelled demo-only. |
 
@@ -29,7 +29,7 @@ Document upload, push notifications, route search/routing, production SMS, refre
 
 ## Priority decision
 
-- P0: IMPLEMENTED BUT NOT VERIFIED — code/tests pass, but APK workflow, migration CI and approved production backend release remain.
+- P0: IMPLEMENTED BUT NOT VERIFIED — code, APK and migration CI pass; approved production backend release and device verification remain.
 - P1: IMPLEMENTED BUT NOT VERIFIED — core approval/GPS/matching/concurrency and backup tooling exist; restore drill and operator procedures require execution.
 - P2: NOT STARTED — localization, full analytics, notifications and telemetry remain.
 

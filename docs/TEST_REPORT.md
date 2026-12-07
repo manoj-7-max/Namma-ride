@@ -22,6 +22,7 @@ Backend: Ruff, Pytest, Alembic upgrade/downgrade, database check, concurrency ch
 - React Admin: `npm ci` and production build passed (28 modules).
 - Workflow YAML: all four workflow files parsed successfully.
 - Production read-only probes: API readiness and Admin HTML passed over HTTPS. Secure Pilot OTP Admin route returned 404 because production is behind `main`.
-- Local APK build: **blocked** because this runner has no Android SDK. No APK or download link is claimed.
-- Local Alembic/PostgreSQL test: **blocked** because the runner filesystem was full when Docker tried to create a temporary Postgres layer. Migration CI remains mandatory.
+- Local APK build was blocked because this runner has no Android SDK. GitHub Actions run [47845741223](https://github.com/manoj-7-max/Namma-ride/actions/runs/47845741223) subsequently built both release-mode pilot APKs, ran both mobile suites, generated SHA-256 files and uploaded both artifacts successfully.
+- Local Alembic/PostgreSQL was blocked by runner disk exhaustion. GitHub Actions run [47845726046](https://github.com/manoj-7-max/Namma-ride/actions/runs/47845726046) passed upgrade, database/concurrency checks, downgrade and re-upgrade against PostgreSQL 16.
 - Compose validation: **blocked locally** by the pre-existing incomplete ignored `.env`; production secrets were not inspected or changed.
+- Security run [47845741322](https://github.com/manoj-7-max/Namma-ride/actions/runs/47845741322) passed pip-audit, npm audit and Gitleaks after upgrading the vulnerable Pytest constraint.
