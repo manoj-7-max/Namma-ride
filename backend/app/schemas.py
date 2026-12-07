@@ -67,7 +67,8 @@ class PilotOTPRetrieve(BaseModel):
 
 class UserOut(BaseModel):
     id: int
-    phone: str
+    phone: str | None
+    email: str | None = None
     display_name: str
     role: str
     driver_approved: bool
@@ -177,7 +178,7 @@ class SuspensionUpdate(BaseModel):
 class CustomerOut(BaseModel):
     id: int
     display_name: str
-    phone: str
+    phone: str | None
     active: bool
     created_at: datetime
 
@@ -185,7 +186,7 @@ class CustomerOut(BaseModel):
 class DriverOut(BaseModel):
     id: int
     display_name: str
-    phone: str
+    phone: str | None
     vehicle_number: str | None
     approved: bool
     suspended: bool = False

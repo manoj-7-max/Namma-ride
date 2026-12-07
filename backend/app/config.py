@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     pilot_otp_admin_api_key: SecretStr = Field(min_length=32)
     pilot_otp_encryption_key: SecretStr = Field(min_length=44, max_length=44)
     expose_test_otp: bool = False
+    smtp_host: str = ""
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
     otp_ttl_seconds: int = Field(default=300, ge=60, le=900)
     otp_request_limit: int = Field(default=5, ge=1, le=20)
     otp_request_window_seconds: int = Field(default=900, ge=60, le=3600)

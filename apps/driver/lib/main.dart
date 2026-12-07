@@ -114,7 +114,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     final result = await api!.requestOtp(phone.text, name.text, vehicle.text);
     setState(() {
       challengeId = result['challenge_id'] as int;
-      message = 'OTP requested. Ask the private-test operator for the code.';
+      message = useEmailSignIn
+          ? 'Check your email for the sign-in code.'
+          : 'OTP requested. Ask the private-test operator for the code.';
     });
   });
 
@@ -316,8 +318,12 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     const SizedBox(height: 8),
     TextField(
       controller: phone,
-      keyboardType: TextInputType.phone,
-      decoration: const InputDecoration(labelText: 'Phone number'),
+      keyboardType: useEmailSignIn
+          ? TextInputType.emailAddress
+          : TextInputType.phone,
+      decoration: const InputDecoration(
+        labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+      ),
     ),
     const SizedBox(height: 8),
     TextField(
@@ -332,7 +338,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     const SizedBox(height: 8),
     FilledButton(
       onPressed: busy ? null : requestOtp,
-      child: const Text('Request test OTP'),
+      child: const Text(
+        useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+      ),
     ),
     if (challengeId != null) ...[
       const SizedBox(height: 8),

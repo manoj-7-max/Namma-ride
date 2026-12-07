@@ -115,7 +115,9 @@ class _CustomerHomeState extends State<CustomerHome> {
     final result = await api!.requestOtp(phone: phone.text, name: name.text);
     setState(() {
       challengeId = result['challenge_id'] as int;
-      message = 'OTP requested. Ask the private-test operator for the code.';
+      message = useEmailSignIn
+          ? 'Check your email for the sign-in code.'
+          : 'OTP requested. Ask the private-test operator for the code.';
     });
   });
 
@@ -311,8 +313,12 @@ class _CustomerHomeState extends State<CustomerHome> {
     const SizedBox(height: 10),
     TextField(
       controller: phone,
-      keyboardType: TextInputType.phone,
-      decoration: const InputDecoration(labelText: 'Phone number'),
+      keyboardType: useEmailSignIn
+          ? TextInputType.emailAddress
+          : TextInputType.phone,
+      decoration: const InputDecoration(
+        labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+      ),
     ),
     const SizedBox(height: 10),
     TextField(
@@ -324,7 +330,9 @@ class _CustomerHomeState extends State<CustomerHome> {
     const SizedBox(height: 10),
     FilledButton(
       onPressed: busy ? null : requestOtp,
-      child: const Text('Request test OTP'),
+      child: const Text(
+        useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+      ),
     ),
     if (challengeId != null) ...[
       const SizedBox(height: 10),
