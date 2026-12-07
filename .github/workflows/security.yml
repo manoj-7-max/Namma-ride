@@ -25,7 +25,7 @@ jobs:
       - name: Audit Python environment
         run: |
           python -m pip install -e './backend[dev]'
-          pip-audit --strict
+          pip-audit --strict --skip-editable
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

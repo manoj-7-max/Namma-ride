@@ -1,14 +1,14 @@
 """pilot vehicle fares, disabled payments and customer ratings
 
-Revision ID: 0006_pilot_fares_and_ratings
-Revises: 0005_secure_pilot_otp
+Revision ID: 0006
+Revises: 0005
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0006_pilot_fares_and_ratings"
-down_revision = "0005_secure_pilot_otp"
+revision = "0006"
+down_revision = "0005"
 branch_labels = None
 depends_on = None
 
