@@ -1,4 +1,4 @@
-# Namma Ride — Phase 3
+# Namma Ride — Private Pilot
 
 Private-pilot platform for up to **100 customers and 10 drivers in Madurantakam, Tamil Nadu**. Phase 3 adds foreground live location, nearby-driver matching, persisted dispatch/events, customer tracking and automated pilot APK builds. **Payments and public operations remain disabled; Bike Taxi is demo-only.**
 
@@ -77,3 +77,13 @@ CI runs backend/PostgreSQL, Admin and both Flutter suites. The APK workflow embe
 The API derives driver identity from JWTs, validates coordinates/time/accuracy, rate-limits fixes, reloads approval state, restricts tracking to the assigned customer during active rides and uses PostgreSQL row locks for acceptance. Ride events persist state changes, not a location trail. SSE uses bearer authentication; mobile polling is the fallback.
 
 This is not production dispatch software: no production SMS, push notifications, turn-by-turn routing, background tracking, payments, public operation, production signing, emergency flow or legal compliance certification is included.
+
+## Pilot-readiness documentation
+
+- [Production deployment](docs/PRODUCTION_DEPLOYMENT.md)
+- [Pilot readiness](docs/PILOT_READINESS.md) and [policy drafts](docs/PILOT_POLICIES.md)
+- [Security audit](docs/SECURITY_AUDIT.md) and [test report](docs/TEST_REPORT.md)
+- [APK build/install](docs/APK_BUILD_GUIDE.md) and [physical device checklist](docs/PHYSICAL_DEVICE_TESTING.md)
+- [Database backup/recovery](docs/DATABASE_BACKUP.md)
+- [Admin](docs/ADMIN_GUIDE.md), [driver](docs/DRIVER_GUIDE.md), and [customer](docs/CUSTOMER_GUIDE.md) guides
+- [Pilot budget](docs/PILOT_BUDGET.md)

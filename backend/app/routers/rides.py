@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session
 from app.auth import Principal, require_role, utc_now
 from app.database import get_db
 from app.models import Ride, RideDispatch, RideRejection
-from app.schemas import RideCreate, RideOut, RideStatusUpdate
+from app.schemas import (
+    FareEstimateOut,
+    FareEstimateRequest,
+    RideCreate,
+    RideOut,
+    RideRatingUpdate,
+    RideStatusUpdate,
+)
 from app.services import (
     add_event,
     expire_and_retry,
@@ -16,6 +23,21 @@ from app.services import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["rides"])
+
+
+@router.post("/rides/estimate", response_model=FareEstimateOut)
+def estimate_fare(
+    payload: FareEstimateRequest,
+    _: Principal = Depends(require_role("customer")),
+):
+    distance = round(payload.estimated_distance_km * 10)
+    fare = fare_for(distance, payload.vehicle_category)
+    return FareEstimateOut(
+        vehicle_category=payload.vehicle_category,
+        estimated_distance_km=distance / 10,
+        estimated_fare_paise=fare,
+        estimated_fare_rupees=fare / 100,
+    )
 
 
 def approved_driver(
@@ -59,7 +81,9 @@ def create_ride(
         dropoff_latitude=payload.dropoff_latitude,
         dropoff_longitude=payload.dropoff_longitude,
         distance_tenths_km=distance,
-        estimated_fare_paise=fare_for(distance),
+        estimated_fare_paise=fare_for(distance, payload.vehicle_category),
+        vehicle_category=payload.vehicle_category,
+        payment_status="disabled",
         status="requested",
     )
     db.add(ride)
@@ -67,6 +91,26 @@ def create_ride(
     add_event(db, ride, "ride_requested")
     if payload.pickup_latitude is not None:
         offer_next_driver(db, ride)
+    db.commit()
+    db.refresh(ride)
+    return ride_out(ride)
+
+
+@router.patch("/rides/{ride_id}/rating", response_model=RideOut)
+def rate_ride(
+    ride_id: int,
+    payload: RideRatingUpdate,
+    principal: Principal = Depends(require_role("customer")),
+    db: Session = Depends(get_db),
+):
+    ride = db.scalar(select(Ride).where(Ride.id == ride_id).with_for_update())
+    if ride is None or ride.customer_id != principal.user.id:
+        raise HTTPException(404, "Ride not found")
+    if ride.status != "completed":
+        raise HTTPException(409, "Only completed rides can be rated")
+    ride.customer_rating = payload.rating
+    ride.customer_feedback = payload.feedback.strip() if payload.feedback else None
+    add_event(db, ride, "ride_rated", f"rating={payload.rating}")
     db.commit()
     db.refresh(ride)
     return ride_out(ride)

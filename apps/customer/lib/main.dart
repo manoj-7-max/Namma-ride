@@ -49,6 +49,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   String? userName;
   List<Map<String, dynamic>> rides = [];
   String message = 'Register or sign in with your phone number.';
+  String vehicleCategory = 'auto';
+  double? fareEstimate;
   bool busy = false;
   LatLng? pickupPoint = const LatLng(12.508, 79.884);
   LatLng? dropoffPoint = const LatLng(12.515, 79.89);
@@ -220,12 +222,29 @@ class _CustomerHomeState extends State<CustomerHome> {
       pickupLongitude: pickupPoint!.longitude,
       dropoffLatitude: dropoffPoint!.latitude,
       dropoffLongitude: dropoffPoint!.longitude,
+      vehicleCategory: vehicleCategory,
     );
     setState(
       () => message =
           'Ride #${ride['id']} requested. Estimated fare ₹${ride['estimated_fare_rupees']} (demo only).',
     );
     await refresh();
+  });
+
+  Future<void> estimateFare() => run(() async {
+    final km = double.tryParse(distance.text);
+    if (km == null || km <= 0) {
+      setState(() => message = 'Enter a valid estimated distance.');
+      return;
+    }
+    final result = await api!.estimate(
+      distance: km,
+      vehicleCategory: vehicleCategory,
+    );
+    setState(() {
+      fareEstimate = (result['estimated_fare_rupees'] as num).toDouble();
+      message = 'Server estimate ₹$fareEstimate · payment remains disabled.';
+    });
   });
 
   Future<void> useCurrentLocation() => run(() async {
@@ -391,6 +410,30 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 10),
+    DropdownButtonFormField<String>(
+      initialValue: vehicleCategory,
+      decoration: const InputDecoration(labelText: 'Vehicle category'),
+      items: const [
+        DropdownMenuItem(value: 'auto', child: Text('Auto')),
+        DropdownMenuItem(value: 'car', child: Text('Car')),
+        DropdownMenuItem(value: 'bike', child: Text('Bike · demo-only')),
+      ],
+      onChanged: busy
+          ? null
+          : (value) => setState(() {
+              vehicleCategory = value ?? 'auto';
+              fareEstimate = null;
+            }),
+    ),
+    TextButton(
+      onPressed: busy ? null : estimateFare,
+      child: Text(
+        fareEstimate == null
+            ? 'Get server fare estimate'
+            : 'Estimated fare ₹$fareEstimate',
+      ),
+    ),
+    const SizedBox(height: 10),
     FilledButton(
       onPressed: busy ? null : book,
       child: const Text('Request demo ride'),
@@ -410,10 +453,28 @@ class _CustomerHomeState extends State<CustomerHome> {
       child: ListTile(
         title: Text('#${ride['id']} · ${ride['status']}'),
         subtitle: Text(
-          '${ride['pickup']} → ${ride['dropoff']}\nDemo estimate ₹${ride['estimated_fare_rupees']}${driver == null ? '\nMatching nearby drivers…' : '\nDriver: ${driver['display_name']} · ${driver['vehicle_number'] ?? 'vehicle pending'}'}${eta == null ? '' : '\nEstimated ETA: $eta min'}${location == null ? '' : '\nLocation updated: ${location['captured_at']}'}',
+          '${ride['pickup']} → ${ride['dropoff']}\n${ride['vehicle_category'] ?? 'auto'} · Demo estimate ₹${ride['estimated_fare_rupees']} · payment ${ride['payment_status'] ?? 'disabled'}${driver == null ? '\nMatching nearby drivers…' : '\nDriver: ${driver['display_name']} · ${driver['vehicle_number'] ?? 'vehicle pending'}'}${eta == null ? '' : '\nEstimated ETA: $eta min'}${location == null ? '' : '\nLocation updated: ${location['captured_at']}'}',
         ),
         isThreeLine: true,
-        trailing: ride['status'] == 'no_driver_available'
+        trailing:
+            ride['status'] == 'completed' && ride['customer_rating'] == null
+            ? PopupMenuButton<int>(
+                tooltip: 'Rate ride',
+                onSelected: (rating) => run(() async {
+                  await api!.rate(ride['id'] as int, rating);
+                  await refresh();
+                }),
+                itemBuilder: (_) => [1, 2, 3, 4, 5]
+                    .map(
+                      (value) => PopupMenuItem(
+                        value: value,
+                        child: Text('$value stars'),
+                      ),
+                    )
+                    .toList(),
+                icon: const Icon(Icons.star_outline),
+              )
+            : ride['status'] == 'no_driver_available'
             ? TextButton(
                 onPressed: busy
                     ? null

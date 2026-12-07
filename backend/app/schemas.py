@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 RideStatus = Literal[
     "requested", "accepted", "arrived", "started", "completed", "cancelled"
 ]
+VehicleCategory = Literal["auto", "car", "bike"]
 
 
 def normalize_phone(value: str) -> str:
@@ -85,6 +86,7 @@ class RideCreate(BaseModel):
     pickup: str = Field(min_length=3, max_length=200)
     dropoff: str = Field(min_length=3, max_length=200)
     estimated_distance_km: float = Field(gt=0, le=100)
+    vehicle_category: VehicleCategory = "auto"
     pickup_latitude: float | None = Field(default=None, ge=-90, le=90)
     pickup_longitude: float | None = Field(default=None, ge=-180, le=180)
     dropoff_latitude: float | None = Field(default=None, ge=-90, le=90)
@@ -142,6 +144,24 @@ class RideStatusUpdate(BaseModel):
     cancellation_reason: str | None = Field(default=None, max_length=200)
 
 
+class FareEstimateRequest(BaseModel):
+    estimated_distance_km: float = Field(gt=0, le=100)
+    vehicle_category: VehicleCategory
+
+
+class FareEstimateOut(BaseModel):
+    vehicle_category: VehicleCategory
+    estimated_distance_km: float
+    estimated_fare_paise: int
+    estimated_fare_rupees: float
+    disclaimer: str = "Estimate only; payments are disabled for the private pilot."
+
+
+class RideRatingUpdate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    feedback: str | None = Field(default=None, max_length=500)
+
+
 class ApprovalUpdate(BaseModel):
     approved: bool
 
@@ -178,6 +198,10 @@ class RideOut(BaseModel):
     estimated_distance_km: float
     estimated_fare_paise: int
     estimated_fare_rupees: float
+    vehicle_category: VehicleCategory
+    payment_status: str
+    customer_rating: int | None = None
+    customer_feedback: str | None = None
     status: str
     customer_id: int
     driver: DriverOut | None
