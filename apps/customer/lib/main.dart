@@ -21,6 +21,12 @@ class NammaRideCustomerApp extends StatelessWidget {
     theme: ThemeData(
       colorSchemeSeed: const Color(0xFF166547),
       useMaterial3: true,
+      inputDecorationTheme: const InputDecorationTheme(
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+        ),
+        filled: true,
+      ),
     ),
     home: CustomerHome(client: client),
   );
@@ -289,7 +295,29 @@ class _CustomerHomeState extends State<CustomerHome> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Chip(label: Text('PRIVATE TEST · PHASE 3')),
+          if (useEmailSignIn)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Where are you going?',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Sign in to book and track your rides in Madurantakam.',
+                  ),
+                ],
+              ),
+            )
+          else
+            const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
           if (!loggedIn) ...authForm() else ...rideDashboard(),
@@ -306,10 +334,11 @@ class _CustomerHomeState extends State<CustomerHome> {
   );
 
   List<Widget> authForm() => [
-    TextField(
-      controller: server,
-      decoration: const InputDecoration(labelText: 'Private API URL'),
-    ),
+    if (!useEmailSignIn)
+      TextField(
+        controller: server,
+        decoration: const InputDecoration(labelText: 'Private API URL'),
+      ),
     const SizedBox(height: 10),
     TextField(
       controller: phone,
@@ -318,6 +347,9 @@ class _CustomerHomeState extends State<CustomerHome> {
           : TextInputType.phone,
       decoration: const InputDecoration(
         labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+        prefixIcon: Icon(
+          useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+        ),
       ),
     ),
     const SizedBox(height: 10),

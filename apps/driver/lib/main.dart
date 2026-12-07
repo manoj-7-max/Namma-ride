@@ -19,6 +19,12 @@ class NammaRideDriverApp extends StatelessWidget {
     theme: ThemeData(
       colorSchemeSeed: const Color(0xFF1D3C62),
       useMaterial3: true,
+      inputDecorationTheme: const InputDecorationTheme(
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+        ),
+        filled: true,
+      ),
     ),
     home: DriverHome(client: client),
   );
@@ -294,7 +300,29 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Chip(label: Text('PRIVATE TEST · PHASE 3')),
+          if (useEmailSignIn)
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Ready to drive?',
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Sign in to manage ride requests and your availability.',
+                  ),
+                ],
+              ),
+            )
+          else
+            const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
           if (!loggedIn) ...authForm() else ...driverDashboard(),
@@ -311,10 +339,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   );
 
   List<Widget> authForm() => [
-    TextField(
-      controller: server,
-      decoration: const InputDecoration(labelText: 'Private API URL'),
-    ),
+    if (!useEmailSignIn)
+      TextField(
+        controller: server,
+        decoration: const InputDecoration(labelText: 'Private API URL'),
+      ),
     const SizedBox(height: 8),
     TextField(
       controller: phone,
@@ -323,6 +352,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           : TextInputType.phone,
       decoration: const InputDecoration(
         labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+        prefixIcon: Icon(
+          useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+        ),
       ),
     ),
     const SizedBox(height: 8),
