@@ -43,6 +43,8 @@ def current_driver_candidates(
         .join(User, User.id == DriverLocation.driver_id)
         .where(
             User.driver_approved.is_(True),
+            User.is_active.is_(True),
+            User.driver_suspended.is_(False),
             DriverLocation.available.is_(True),
             DriverLocation.captured_at >= cutoff,
             DriverLocation.accuracy_m <= settings.location_max_accuracy_m,
