@@ -86,8 +86,10 @@ function App() {
   }
 
   return <main>
-    <small>PRIVATE TEST · PHASE 3</small><h1>Namma Ride Live Operations</h1>
-    <p>Madurantakam, Tamil Nadu · Bike Taxi demo-only · No payments</p>
+    <header className="page-header">
+      <h1>Namma Ride Live Operations</h1>
+      <p>Madurantakam, Tamil Nadu · Bike Taxi demo-only · No payments</p>
+    </header>
     {!token && <form onSubmit={login}><label htmlFor="key">Admin API key</label><input id="key" type="password" autoComplete="off" required value={key} onChange={e => setKey(e.target.value)} /><button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>}
     {error && <p role="alert">{error}</p>}
     {summary && <>
