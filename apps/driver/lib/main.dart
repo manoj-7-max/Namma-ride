@@ -393,10 +393,16 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       'Vanakkam, $driverName!',
       style: Theme.of(context).textTheme.headlineSmall,
     ),
-    Text(
-      approved
-          ? 'Admin approved · available for demo rides'
-          : 'Approval pending · ride requests are locked',
+    const SizedBox(height: 8),
+    Card(
+      child: ListTile(
+        leading: Icon(approved ? Icons.verified_user : Icons.hourglass_top),
+        title: Text(
+          approved
+              ? 'Admin approved · available for demo rides'
+              : 'Approval pending · ride requests are locked',
+        ),
+      ),
     ),
     FilledButton(
       onPressed: busy ? null : () => run(refresh),
@@ -416,9 +422,22 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       const Text(
         'Location sharing runs only while this app is open and online. No hidden background tracking.',
       ),
+      const SizedBox(height: 20),
       Text('Available requests', style: Theme.of(context).textTheme.titleLarge),
-      if (requests.isEmpty) const Text('No open requests.'),
+      if (requests.isEmpty)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.inbox_outlined),
+            title: const Text('No open requests.'),
+            subtitle: Text(
+              online
+                  ? 'Waiting for nearby rides.'
+                  : 'Go online to receive nearby rides.',
+            ),
+          ),
+        ),
       ...requests.map(requestCard),
+      const SizedBox(height: 20),
       Text('My rides', style: Theme.of(context).textTheme.titleLarge),
       ...rides.map(assignedCard),
     ],
@@ -433,11 +452,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       trailing: Wrap(
         children: [
           TextButton(
-            onPressed: () => reject(ride['id'] as int),
+            onPressed: busy ? null : () => reject(ride['id'] as int),
             child: const Text('Reject'),
           ),
           FilledButton(
-            onPressed: () => accept(ride['id'] as int),
+            onPressed: busy ? null : () => accept(ride['id'] as int),
             child: const Text('Accept'),
           ),
         ],
@@ -467,8 +486,14 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             ),
             if (nextState != null)
               FilledButton(
-                onPressed: () => advance(ride['id'] as int, nextState),
-                child: Text(nextState.toUpperCase()),
+                onPressed: busy
+                    ? null
+                    : () => advance(ride['id'] as int, nextState),
+                child: Text(switch (nextState) {
+                  'arrived' => 'Arrived',
+                  'started' => 'Start trip',
+                  _ => 'Complete trip',
+                }),
               ),
           ],
         ),
