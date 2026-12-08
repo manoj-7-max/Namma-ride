@@ -122,7 +122,14 @@ class DriverApi {
     final response = await http.Response.fromStream(
       await client.send(request).timeout(const Duration(seconds: 10)),
     );
-    final decoded = response.body.isEmpty ? null : jsonDecode(response.body);
+    dynamic decoded;
+    try {
+      decoded = response.body.isEmpty ? null : jsonDecode(response.body);
+    } on FormatException {
+      throw ApiException(
+        'Unexpected server response (HTTP ${response.statusCode}).',
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         decoded is Map
