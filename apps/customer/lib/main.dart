@@ -87,6 +87,28 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 
   bool get loggedIn => api?.token != null;
+  Future<void> signOut() async {
+    polling?.cancel();
+    if (!mounted) return;
+    reconnectTimer?.cancel();
+    await liveEvents?.cancel();
+    if (!mounted) return;
+    setState(() {
+      api = null;
+      liveEvents = null;
+      watchedRideId = null;
+      lastEventId = 0;
+      challengeId = null;
+      rides = [];
+
+      name.clear();
+      phone.clear();
+      otp.clear();
+      fareEstimate = null;
+      message = 'Signed out.';
+    });
+  }
+
   String? serverError() {
     final uri = Uri.tryParse(server.text.trim());
     return uri == null ||
@@ -290,12 +312,22 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Namma Ride · Customer')),
+    appBar: AppBar(
+      title: const Text('Namma Ride · Customer'),
+      actions: [
+        if (loggedIn)
+          IconButton(
+            tooltip: 'Log out',
+            onPressed: busy ? null : signOut,
+            icon: const Icon(Icons.logout),
+          ),
+      ],
+    ),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          if (useEmailSignIn)
+          if (useEmailSignIn && !loggedIn)
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
@@ -316,11 +348,30 @@ class _CustomerHomeState extends State<CustomerHome> {
                 ],
               ),
             )
-          else
+          else if (!useEmailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
-          if (!loggedIn) ...authForm() else ...rideDashboard(),
+          if (!loggedIn && useEmailSignIn)
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: authForm(),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else if (!loggedIn)
+            ...authForm()
+          else
+            ...rideDashboard(),
           const SizedBox(height: 16),
           Text(message, key: const Key('message')),
           const SizedBox(height: 20),
