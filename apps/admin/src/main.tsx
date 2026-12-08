@@ -87,6 +87,7 @@ function App() {
 
   return <main>
     <header className="page-header">
+      <img src="/namma-ride.svg" alt="" width="56" height="56" />
       <h1>Namma Ride Live Operations</h1>
       <p>Madurantakam, Tamil Nadu · Bike Taxi demo-only · No payments</p>
     </header>
