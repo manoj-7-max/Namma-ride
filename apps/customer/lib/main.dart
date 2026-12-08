@@ -44,6 +44,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     text: const String.fromEnvironment('API_BASE_URL'),
   );
   final phone = TextEditingController();
+  final contactPhone = TextEditingController();
   final name = TextEditingController();
   final otp = TextEditingController();
   final pickup = TextEditingController();
@@ -68,6 +69,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   void dispose() {
+    contactPhone.dispose();
     for (final controller in [
       server,
       phone,
@@ -103,6 +105,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
       name.clear();
       phone.clear();
+      contactPhone.clear();
       otp.clear();
       fareEstimate = null;
       message = 'Signed out.';
@@ -140,7 +143,13 @@ class _CustomerHomeState extends State<CustomerHome> {
       return;
     }
     api = CustomerApi(server.text, httpClient);
-    final result = await api!.requestOtp(phone: phone.text, name: name.text);
+    final result = await api!.requestOtp(
+      phone: phone.text,
+      name: name.text,
+      contactPhone: contactPhone.text.trim().isEmpty
+          ? null
+          : contactPhone.text.trim(),
+    );
     setState(() {
       challengeId = result['challenge_id'] as int;
       message = useEmailSignIn
@@ -411,6 +420,17 @@ class _CustomerHomeState extends State<CustomerHome> {
         useEmailSignIn ? 'Email me a code' : 'Request test OTP',
       ),
     ),
+    if (useEmailSignIn && challengeId == null) ...[
+      const SizedBox(height: 8),
+      TextField(
+        controller: contactPhone,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(
+          labelText: 'Contact phone (required for new accounts)',
+          helperText: 'Your sign-in code goes to email.',
+        ),
+      ),
+    ],
     if (challengeId != null) ...[
       const SizedBox(height: 10),
       TextField(

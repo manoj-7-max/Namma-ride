@@ -20,6 +20,7 @@ def test_email_signup_keeps_driver_unapproved_and_prevents_replay(monkeypatch):
             "role": "driver",
             "display_name": "Test driver",
             "vehicle_number": "TN19AB1234",
+            "contact_phone": "9876543210",
         },
     )
     assert response.status_code == 200

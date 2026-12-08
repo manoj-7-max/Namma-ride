@@ -22,11 +22,13 @@ class CustomerApi {
   Future<Map<String, dynamic>> requestOtp({
     required String phone,
     required String name,
+    String? contactPhone,
   }) async => (await _send(
     'POST',
     useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
     body: {
       useEmailSignIn ? 'email' : 'phone': phone,
+      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
       'role': 'customer',
       'display_name': name,
     },

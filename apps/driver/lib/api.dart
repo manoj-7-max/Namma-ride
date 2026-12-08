@@ -19,12 +19,14 @@ class DriverApi {
   Future<Map<String, dynamic>> requestOtp(
     String phone,
     String name,
-    String vehicle,
-  ) async => (await _send(
+    String vehicle, {
+    String? contactPhone,
+  }) async => (await _send(
     'POST',
     useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
     body: {
       useEmailSignIn ? 'email' : 'phone': phone,
+      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
       'role': 'driver',
       'display_name': name,
       'vehicle_number': vehicle,

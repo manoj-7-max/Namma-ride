@@ -42,6 +42,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     text: const String.fromEnvironment('API_BASE_URL'),
   );
   final phone = TextEditingController();
+  final contactPhone = TextEditingController();
   final name = TextEditingController();
   final vehicle = TextEditingController();
   final otp = TextEditingController();
@@ -77,6 +78,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    contactPhone.dispose();
     WidgetsBinding.instance.removeObserver(this);
     for (final controller in [server, phone, name, vehicle, otp]) {
       controller.dispose();
@@ -110,6 +112,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       lastLocationAt = null;
       name.clear();
       phone.clear();
+      contactPhone.clear();
       otp.clear();
       vehicle.clear();
       message = 'Signed out.';
@@ -142,7 +145,14 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       return;
     }
     api = DriverApi(server.text, httpClient);
-    final result = await api!.requestOtp(phone.text, name.text, vehicle.text);
+    final result = await api!.requestOtp(
+      phone.text,
+      name.text,
+      vehicle.text,
+      contactPhone: contactPhone.text.trim().isEmpty
+          ? null
+          : contactPhone.text.trim(),
+    );
     setState(() {
       challengeId = result['challenge_id'] as int;
       message = useEmailSignIn
@@ -422,6 +432,17 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         useEmailSignIn ? 'Email me a code' : 'Request test OTP',
       ),
     ),
+    if (useEmailSignIn && challengeId == null) ...[
+      const SizedBox(height: 8),
+      TextField(
+        controller: contactPhone,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(
+          labelText: 'Contact phone (required for new accounts)',
+          helperText: 'Your sign-in code goes to email.',
+        ),
+      ),
+    ],
     if (challengeId != null) ...[
       const SizedBox(height: 8),
       TextField(
