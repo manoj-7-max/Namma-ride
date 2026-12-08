@@ -129,7 +129,7 @@ class Ride(Base):
     payment_status: Mapped[str] = mapped_column(String(10), default="disabled")
     customer_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     customer_feedback: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    status: Mapped[str] = mapped_column(String(12), default="requested", index=True)
+    status: Mapped[str] = mapped_column(String(24), default="requested", index=True)
     cancellation_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
