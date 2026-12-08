@@ -20,10 +20,10 @@ class NammaRideDriverApp extends StatelessWidget {
       colorSchemeSeed: const Color(0xFF1D3C62),
       useMaterial3: true,
       inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-        ),
+        border: UnderlineInputBorder(),
         filled: true,
+        fillColor: Color(0x00000000),
+        contentPadding: EdgeInsets.symmetric(vertical: 16, horizontal: 8),
       ),
     ),
     home: DriverHome(client: client),
@@ -42,6 +42,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     text: const String.fromEnvironment('API_BASE_URL'),
   );
   final phone = TextEditingController();
+  final contactPhone = TextEditingController();
   final name = TextEditingController();
   final vehicle = TextEditingController();
   final otp = TextEditingController();
@@ -77,6 +78,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    contactPhone.dispose();
     WidgetsBinding.instance.removeObserver(this);
     for (final controller in [server, phone, name, vehicle, otp]) {
       controller.dispose();
@@ -110,6 +112,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       lastLocationAt = null;
       name.clear();
       phone.clear();
+      contactPhone.clear();
       otp.clear();
       vehicle.clear();
       message = 'Signed out.';
@@ -142,7 +145,14 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       return;
     }
     api = DriverApi(server.text, httpClient);
-    final result = await api!.requestOtp(phone.text, name.text, vehicle.text);
+    final result = await api!.requestOtp(
+      phone.text,
+      name.text,
+      vehicle.text,
+      contactPhone: contactPhone.text.trim().isEmpty
+          ? null
+          : contactPhone.text.trim(),
+    );
     setState(() {
       challengeId = result['challenge_id'] as int;
       message = useEmailSignIn
@@ -337,17 +347,16 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         children: [
           if (useEmailSignIn && !loggedIn)
             Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(24),
-              ),
+              padding: const EdgeInsets.only(top: 28, bottom: 22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Ready to drive?',
-                    style: Theme.of(context).textTheme.headlineMedium,
+                    'Sign in to drive',
+                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.4,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -364,15 +373,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: authForm(),
-                    ),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: authForm(),
                 ),
               ),
             )
@@ -383,10 +386,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           const SizedBox(height: 16),
           Text(message, key: const Key('message')),
           const SizedBox(height: 20),
-          const Text(
-            'No real payments or public ride operations.',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          if (loggedIn || !useEmailSignIn)
+            Text(
+              'No real payments or public ride operations.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     ),
@@ -428,6 +432,17 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         useEmailSignIn ? 'Email me a code' : 'Request test OTP',
       ),
     ),
+    if (useEmailSignIn && challengeId == null) ...[
+      const SizedBox(height: 8),
+      TextField(
+        controller: contactPhone,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(
+          labelText: 'Contact phone (required for new accounts)',
+          helperText: 'Your sign-in code goes to email.',
+        ),
+      ),
+    ],
     if (challengeId != null) ...[
       const SizedBox(height: 8),
       TextField(

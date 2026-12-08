@@ -8,6 +8,8 @@ import 'package:namma_ride_driver/main.dart';
 
 void main() {
   testWidgets('shows approval-gated Phase 3 registration', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(const NammaRideDriverApp());
     expect(find.text('PRIVATE TEST · PHASE 3'), findsOneWidget);
     expect(find.textContaining('Admin approval'), findsOneWidget);
@@ -15,6 +17,8 @@ void main() {
   });
 
   testWidgets('driver signs in and sees pending approval', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/otp/request')) {
         return http.Response(

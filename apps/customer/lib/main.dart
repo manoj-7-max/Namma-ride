@@ -22,10 +22,10 @@ class NammaRideCustomerApp extends StatelessWidget {
       colorSchemeSeed: const Color(0xFF166547),
       useMaterial3: true,
       inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-        ),
+        border: UnderlineInputBorder(),
         filled: true,
+        fillColor: Color(0x00000000),
+        contentPadding: EdgeInsets.symmetric(vertical: 16, horizontal: 8),
       ),
     ),
     home: CustomerHome(client: client),
@@ -44,6 +44,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     text: const String.fromEnvironment('API_BASE_URL'),
   );
   final phone = TextEditingController();
+  final contactPhone = TextEditingController();
   final name = TextEditingController();
   final otp = TextEditingController();
   final pickup = TextEditingController();
@@ -68,6 +69,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   void dispose() {
+    contactPhone.dispose();
     for (final controller in [
       server,
       phone,
@@ -103,6 +105,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
       name.clear();
       phone.clear();
+      contactPhone.clear();
       otp.clear();
       fareEstimate = null;
       message = 'Signed out.';
@@ -140,7 +143,13 @@ class _CustomerHomeState extends State<CustomerHome> {
       return;
     }
     api = CustomerApi(server.text, httpClient);
-    final result = await api!.requestOtp(phone: phone.text, name: name.text);
+    final result = await api!.requestOtp(
+      phone: phone.text,
+      name: name.text,
+      contactPhone: contactPhone.text.trim().isEmpty
+          ? null
+          : contactPhone.text.trim(),
+    );
     setState(() {
       challengeId = result['challenge_id'] as int;
       message = useEmailSignIn
@@ -329,17 +338,16 @@ class _CustomerHomeState extends State<CustomerHome> {
         children: [
           if (useEmailSignIn && !loggedIn)
             Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(24),
-              ),
+              padding: const EdgeInsets.only(top: 28, bottom: 22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Where are you going?',
-                    style: Theme.of(context).textTheme.headlineMedium,
+                    'Sign in to ride',
+                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.4,
+                    ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
@@ -356,15 +364,9 @@ class _CustomerHomeState extends State<CustomerHome> {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: authForm(),
-                    ),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: authForm(),
                 ),
               ),
             )
@@ -375,10 +377,11 @@ class _CustomerHomeState extends State<CustomerHome> {
           const SizedBox(height: 16),
           Text(message, key: const Key('message')),
           const SizedBox(height: 20),
-          const Text(
-            'No real payments or public ride operations.',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
+          if (loggedIn || !useEmailSignIn)
+            Text(
+              'No real payments or public ride operations.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     ),
@@ -417,6 +420,17 @@ class _CustomerHomeState extends State<CustomerHome> {
         useEmailSignIn ? 'Email me a code' : 'Request test OTP',
       ),
     ),
+    if (useEmailSignIn && challengeId == null) ...[
+      const SizedBox(height: 8),
+      TextField(
+        controller: contactPhone,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(
+          labelText: 'Contact phone (required for new accounts)',
+          helperText: 'Your sign-in code goes to email.',
+        ),
+      ),
+    ],
     if (challengeId != null) ...[
       const SizedBox(height: 10),
       TextField(
