@@ -15,6 +15,8 @@ void main() {
   });
 
   testWidgets('registers, verifies and books a demo ride', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/otp/request')) {
         return http.Response(

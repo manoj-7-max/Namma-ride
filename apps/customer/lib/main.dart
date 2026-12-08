@@ -386,44 +386,54 @@ class _CustomerHomeState extends State<CustomerHome> {
       'Vanakkam, $userName!',
       style: Theme.of(context).textTheme.headlineSmall,
     ),
+    const SizedBox(height: 4),
+    Text('Where to?', style: Theme.of(context).textTheme.headlineMedium),
+    const Text('Madurantakam and Cheyyur · planned service area'),
     const SizedBox(height: 12),
-    SizedBox(
-      height: 260,
-      child: FlutterMap(
-        options: MapOptions(
-          initialCenter: const LatLng(12.511, 79.884),
-          initialZoom: 13,
-          onTap: (_, point) => setState(() {
-            if (pickupPoint == null || dropoffPoint != null) {
-              pickupPoint = point;
-              dropoffPoint = null;
-              pickup.text = 'Selected pickup';
-            } else {
-              dropoffPoint = point;
-              dropoff.text = 'Selected drop-off';
-            }
-          }),
+    const Text('Tap the map to select your pickup and drop-off.'),
+    const SizedBox(height: 8),
+    ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: 260,
+        child: FlutterMap(
+          options: MapOptions(
+            initialCenter: const LatLng(12.511, 79.884),
+            initialZoom: 13,
+            onTap: (_, point) => setState(() {
+              if (pickupPoint == null || dropoffPoint != null) {
+                pickupPoint = point;
+                dropoffPoint = null;
+                pickup.text = 'Selected pickup';
+              } else {
+                dropoffPoint = point;
+                dropoff.text = 'Selected drop-off';
+              }
+            }),
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'in.nammaride.namma_ride_customer.pilot',
+            ),
+            MarkerLayer(
+              markers: [
+                if (pickupPoint != null)
+                  Marker(
+                    point: pickupPoint!,
+                    child: const Icon(Icons.person_pin_circle),
+                  ),
+                if (dropoffPoint != null)
+                  Marker(point: dropoffPoint!, child: const Icon(Icons.flag)),
+              ],
+            ),
+            const RichAttributionWidget(
+              attributions: [
+                TextSourceAttribution('OpenStreetMap contributors'),
+              ],
+            ),
+          ],
         ),
-        children: [
-          TileLayer(
-            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-            userAgentPackageName: 'in.nammaride.namma_ride_customer.pilot',
-          ),
-          MarkerLayer(
-            markers: [
-              if (pickupPoint != null)
-                Marker(
-                  point: pickupPoint!,
-                  child: const Icon(Icons.person_pin_circle),
-                ),
-              if (dropoffPoint != null)
-                Marker(point: dropoffPoint!, child: const Icon(Icons.flag)),
-            ],
-          ),
-          const RichAttributionWidget(
-            attributions: [TextSourceAttribution('OpenStreetMap contributors')],
-          ),
-        ],
       ),
     ),
     TextButton.icon(
@@ -433,16 +443,25 @@ class _CustomerHomeState extends State<CustomerHome> {
     ),
     TextField(
       controller: pickup,
-      decoration: const InputDecoration(labelText: 'Pickup'),
+      decoration: const InputDecoration(
+        labelText: 'Pickup',
+        prefixIcon: Icon(Icons.my_location),
+      ),
     ),
     const SizedBox(height: 10),
     TextField(
       controller: dropoff,
-      decoration: const InputDecoration(labelText: 'Drop-off'),
+      decoration: const InputDecoration(
+        labelText: 'Drop-off',
+        prefixIcon: Icon(Icons.place_outlined),
+      ),
     ),
-    const SizedBox(height: 10),
+    const SizedBox(height: 20),
+    Text('Ride options', style: Theme.of(context).textTheme.titleLarge),
+    const SizedBox(height: 8),
     TextField(
       controller: distance,
+      onChanged: (_) => setState(() => fareEstimate = null),
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: const InputDecoration(
         labelText: 'Estimated distance (km)',
@@ -478,6 +497,9 @@ class _CustomerHomeState extends State<CustomerHome> {
       onPressed: busy ? null : book,
       child: const Text('Request demo ride'),
     ),
+    const SizedBox(height: 20),
+    Text('Your rides', style: Theme.of(context).textTheme.titleLarge),
+    if (rides.isEmpty) const Text('Your ride requests will appear here.'),
     TextButton(
       onPressed: busy ? null : () => run(refresh),
       child: const Text('Refresh ride status'),
