@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
@@ -14,11 +14,9 @@ from app.database import get_db
 from app.email_delivery import send_sign_in_code
 from app.models import OTPChallenge, PilotOTPDelivery, PilotOTPRecipient, User
 from app.pilot_otp import encrypt_otp
-from app.schemas import OTPRequest, OTPVerify, TokenOut, UserOut
-from app.services import count_role
+from app.schemas import OTPRequest, OTPVerify, TokenOut, UserOut, normalize_phone
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
-ROLE_LIMITS = {"customer": 100, "driver": 10}
 
 
 def user_out(user: User) -> UserOut:
@@ -40,6 +38,12 @@ class EmailOTPRequest(BaseModel):
     role: Literal["customer", "driver"]
     display_name: str = Field(min_length=2, max_length=100)
     vehicle_number: str | None = Field(default=None, min_length=4, max_length=20)
+    contact_phone: str | None = Field(default=None, max_length=32)
+
+    @field_validator("contact_phone")
+    @classmethod
+    def validate_contact_phone(cls, value):
+        return normalize_phone(value) if value is not None else None
 
 
 class EmailOTPVerify(BaseModel):
@@ -80,6 +84,7 @@ def request_email_code(payload: EmailOTPRequest, db: Session = Depends(get_db)):
         role=profile.role,
         display_name=profile.display_name,
         vehicle_number=profile.vehicle_number,
+        contact_phone=profile.contact_phone,
         code_hash=hash_otp(f"email:{email}", code),
         expires_at=utc_now() + timedelta(minutes=5),
     )
@@ -117,11 +122,12 @@ def verify_email_code(payload: EmailOTPVerify, db: Session = Depends(get_db)):
     challenge.consumed_at = utc_now()
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
-        if count_role(db, challenge.role) >= ROLE_LIMITS[challenge.role]:
+        if challenge.contact_phone is None:
             db.commit()
-            raise HTTPException(409, "Registration capacity reached")
+            raise HTTPException(422, "Contact phone is required for registration")
         user = User(
             email=email,
+            contact_phone=challenge.contact_phone,
             role=challenge.role,
             display_name=challenge.display_name,
             vehicle_number=challenge.vehicle_number,
@@ -131,6 +137,8 @@ def verify_email_code(payload: EmailOTPVerify, db: Session = Depends(get_db)):
     elif user.role != challenge.role or not user.is_active:
         db.commit()
         raise HTTPException(403, "Account unavailable in this app")
+    elif user.contact_phone is None and challenge.contact_phone:
+        user.contact_phone = challenge.contact_phone
     db.commit()
     return TokenOut(access_token=issue_token(user.role, user.id), user=user_out(user))
 
@@ -168,9 +176,6 @@ def request_otp(payload: OTPRequest, db: Session = Depends(get_db)):
     eligible = approved_recipient is not None and (
         existing is None or existing.role == payload.role
     )
-    if existing is None:
-        if count_role(db, payload.role) >= ROLE_LIMITS[payload.role]:
-            eligible = False
     db.execute(
         update(OTPChallenge)
         .where(OTPChallenge.phone == payload.phone, OTPChallenge.consumed_at.is_(None))
@@ -222,8 +227,6 @@ def verify_otp(payload: OTPVerify, db: Session = Depends(get_db)):
     challenge.consumed_at = utc_now()
     user = db.scalar(select(User).where(User.phone == payload.phone))
     if user is None:
-        if count_role(db, challenge.role) >= ROLE_LIMITS[challenge.role]:
-            raise HTTPException(409, f"Private pilot {challenge.role} limit reached")
         user = User(
             phone=challenge.phone,
             display_name=challenge.display_name or "Pilot member",

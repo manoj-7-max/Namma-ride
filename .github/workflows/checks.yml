@@ -40,6 +40,19 @@ jobs:
       - run: alembic upgrade head
       - run: python scripts/check_database.py
       - run: python scripts/check_concurrency.py
+      - name: Verify restore into an isolated CI database
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$POSTGRES_CONTAINER" pg_dump -U namma -d namma_ride -Fc > "$RUNNER_TEMP/ride.dump"
+          docker exec "$POSTGRES_CONTAINER" createdb -U namma restore_drill
+          docker exec -i "$POSTGRES_CONTAINER" pg_restore --exit-on-error -U namma -d restore_drill < "$RUNNER_TEMP/ride.dump"
+          DB_NAME=restore_drill python scripts/check_database.py
+          for database in namma_ride restore_drill; do
+            docker exec "$POSTGRES_CONTAINER" psql -XAt -U namma -d "$database" -c 'SELECT version_num FROM alembic_version; SELECT count(*) FROM users; SELECT count(*) FROM rides;' > "$RUNNER_TEMP/$database.counts"
+          done
+          diff "$RUNNER_TEMP/namma_ride.counts" "$RUNNER_TEMP/restore_drill.counts"
       - run: alembic downgrade base && alembic upgrade head
   admin:
     runs-on: ubuntu-latest
