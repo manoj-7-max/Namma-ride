@@ -1,7 +1,51 @@
+import pytest
+from conftest import engine
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.main import app
+from app.models import User
 from app.routers import auth
+
+
+@pytest.mark.parametrize(
+    ("role", "previous_limit"), [("customer", 100), ("driver", 10)]
+)
+def test_email_registration_above_previous_cap(monkeypatch, role, previous_limit):
+    with Session(engine) as db:
+        db.add_all(
+            User(
+                email=f"existing{index}@example.com", display_name="Existing", role=role
+            )
+            for index in range(previous_limit)
+        )
+        db.commit()
+    delivery = {}
+    monkeypatch.setattr(
+        auth, "send_sign_in_code", lambda **message: delivery.update(message)
+    )
+    client = TestClient(app)
+    response = client.post(
+        "/api/v1/auth/email/request",
+        json={
+            "email": "new@example.com",
+            "role": role,
+            "display_name": "New member",
+            "contact_phone": "9876543210",
+            "vehicle_number": "TN19AB1234",
+        },
+    )
+    assert response.status_code == 200
+    verified = client.post(
+        "/api/v1/auth/email/verify",
+        json={
+            "email": "new@example.com",
+            "challenge_id": response.json()["challenge_id"],
+            "otp": delivery["code"],
+        },
+    )
+    assert verified.status_code == 200
+    assert verified.json()["user"]["driver_approved"] is False
 
 
 def test_email_signup_keeps_driver_unapproved_and_prevents_replay(monkeypatch):

@@ -15,10 +15,8 @@ from app.email_delivery import send_sign_in_code
 from app.models import OTPChallenge, PilotOTPDelivery, PilotOTPRecipient, User
 from app.pilot_otp import encrypt_otp
 from app.schemas import OTPRequest, OTPVerify, TokenOut, UserOut, normalize_phone
-from app.services import count_role
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
-ROLE_LIMITS = {"customer": 100, "driver": 10}
 
 
 def user_out(user: User) -> UserOut:
@@ -127,9 +125,6 @@ def verify_email_code(payload: EmailOTPVerify, db: Session = Depends(get_db)):
         if challenge.contact_phone is None:
             db.commit()
             raise HTTPException(422, "Contact phone is required for registration")
-        if count_role(db, challenge.role) >= ROLE_LIMITS[challenge.role]:
-            db.commit()
-            raise HTTPException(409, "Registration capacity reached")
         user = User(
             email=email,
             contact_phone=challenge.contact_phone,
@@ -181,9 +176,6 @@ def request_otp(payload: OTPRequest, db: Session = Depends(get_db)):
     eligible = approved_recipient is not None and (
         existing is None or existing.role == payload.role
     )
-    if existing is None:
-        if count_role(db, payload.role) >= ROLE_LIMITS[payload.role]:
-            eligible = False
     db.execute(
         update(OTPChallenge)
         .where(OTPChallenge.phone == payload.phone, OTPChallenge.consumed_at.is_(None))
@@ -235,8 +227,6 @@ def verify_otp(payload: OTPVerify, db: Session = Depends(get_db)):
     challenge.consumed_at = utc_now()
     user = db.scalar(select(User).where(User.phone == payload.phone))
     if user is None:
-        if count_role(db, challenge.role) >= ROLE_LIMITS[challenge.role]:
-            raise HTTPException(409, f"Private pilot {challenge.role} limit reached")
         user = User(
             phone=challenge.phone,
             display_name=challenge.display_name or "Pilot member",

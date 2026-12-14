@@ -53,7 +53,7 @@ def pilot():
         "payment_processing_enabled": False,
         "bike_taxi_mode": "demo_only",
         "phase": 3,
-        "customer_limit": 100,
-        "driver_limit": 10,
+        "customer_limit": None,
+        "driver_limit": None,
         "fare_notice": "Demo estimate only; no payment is collected.",
     }

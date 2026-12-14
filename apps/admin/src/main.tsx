@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 
-type Summary = { customers: number; drivers: number; pending_drivers: number; rides: number; online_drivers: number; active_rides: number; customer_limit: number; driver_limit: number };
+type Summary = { customers: number; drivers: number; pending_drivers: number; rides: number; online_drivers: number; active_rides: number };
 type Driver = { id: number; display_name: string; phone: string; vehicle_number: string | null; approved: boolean; suspended: boolean };
 type Customer = { id: number; display_name: string; phone: string; active: boolean; created_at: string };
 type Audit = { id: number; action: string; target_type: string; target_id: number | null; detail: string | null; created_at: string };
@@ -94,7 +94,7 @@ function App() {
     {!token && <form onSubmit={login}><label htmlFor="key">Admin API key</label><input id="key" type="password" autoComplete="off" required value={key} onChange={e => setKey(e.target.value)} /><button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button></form>}
     {error && <p role="alert">{error}</p>}
     {summary && <>
-      <section className="metrics"><article><h2>{summary.customers}/{summary.customer_limit}</h2>Customers</article><article><h2>{summary.drivers}/{summary.driver_limit}</h2>Drivers</article><article><h2>{summary.pending_drivers}</h2>Pending approval</article><article><h2>{summary.rides}</h2>Rides</article></section>
+      <section className="metrics"><article><h2>{summary.customers}</h2>Customers</article><article><h2>{summary.drivers}</h2>Drivers</article><article><h2>{summary.pending_drivers}</h2>Pending approval</article><article><h2>{summary.rides}</h2>Rides</article></section>
       <section className="metrics"><article><h2>{summary.online_drivers}</h2>Online drivers</article><article><h2>{summary.active_rides}</h2>Active rides</article></section>
       <div className="toolbar"><button disabled={busy} onClick={() => load().catch(e => setError(String(e)))}>Refresh</button></div>
       <h2>Drivers</h2><div className="table"><table><thead><tr><th>Name</th><th>Phone</th><th>Vehicle</th><th>Status</th><th>Actions</th></tr></thead><tbody>{drivers.map(driver => <tr key={driver.id}><td>{driver.display_name}</td><td>{driver.phone}</td><td>{driver.vehicle_number || '—'}</td><td>{driver.suspended ? 'Suspended' : driver.approved ? 'Approved' : 'Pending'}</td><td><button disabled={busy} onClick={() => approve(driver, !driver.approved)}>{driver.approved ? 'Revoke' : 'Approve'}</button> <button disabled={busy} onClick={() => suspend(driver, !driver.suspended)}>{driver.suspended ? 'Restore' : 'Suspend'}</button></td></tr>)}</tbody></table></div>

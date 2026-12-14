@@ -158,8 +158,8 @@ def summary(
             .where(Ride.status.in_(["matching", "accepted", "arrived", "started"]))
         )
         or 0,
-        "customer_limit": 100,
-        "driver_limit": 10,
+        "customer_limit": None,
+        "driver_limit": None,
     }
 
 
