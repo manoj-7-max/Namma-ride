@@ -29,7 +29,7 @@ def main():
     )
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data["customer_limit"] == 100 and data["driver_limit"] == 10
+    assert data["customer_limit"] is None and data["driver_limit"] is None
     print("Migrated PostgreSQL readiness and authorized summary passed.")
 
 
