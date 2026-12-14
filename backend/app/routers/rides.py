@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import Principal, require_role, utc_now
 from app.database import get_db
-from app.models import Ride, RideDispatch, RideRejection
+from app.models import Ride, RideDispatch, RideRejection, User
 from app.schemas import (
     FareEstimateOut,
     FareEstimateRequest,
@@ -54,6 +54,7 @@ def create_ride(
     principal: Principal = Depends(require_role("customer")),
     db: Session = Depends(get_db),
 ):
+    db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
     active_ride = db.scalar(
         select(Ride.id).where(
             Ride.customer_id == principal.user.id,

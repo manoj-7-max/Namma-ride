@@ -3,10 +3,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
-from sqlalchemy import select
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.auth import issue_token
 from app.database import get_engine
+from app.main import app
 from app.models import Ride, User
 
 
@@ -39,28 +41,48 @@ def main():
         db.add(ride)
         db.commit()
         ride_id, driver_ids = ride.id, [driver.id for driver in drivers]
+        customer_id = customer.id
 
     barrier = Barrier(2)
 
-    def claim(driver_id: int) -> bool:
-        with Session(engine) as session, session.begin():
+    def claim(driver_id: int) -> int:
+        with TestClient(app) as client:
             barrier.wait()
-            locked = session.scalar(
-                select(Ride).where(Ride.id == ride_id).with_for_update()
-            )
-            if locked.driver_id is not None:
-                return False
-            locked.driver_id = driver_id
-            locked.status = "accepted"
-            return True
+            return client.post(
+                f"/api/v1/driver/requests/{ride_id}/accept",
+                headers={"Authorization": f"Bearer {issue_token('driver', driver_id)}"},
+            ).status_code
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(claim, driver_ids))
-    assert sorted(results) == [False, True], results
+    assert sorted(results) == [200, 409], results
     with Session(engine) as db:
         assigned = db.get(Ride, ride_id)
         assert assigned.driver_id in driver_ids and assigned.status == "accepted"
-    print("PostgreSQL row-lock concurrency check passed: one assignment committed.")
+        assigned.status = "completed"
+        db.commit()
+
+    def book(_: int) -> int:
+        with TestClient(app) as client:
+            barrier.wait()
+            return client.post(
+                "/api/v1/rides",
+                headers={
+                    "Authorization": f"Bearer {issue_token('customer', customer_id)}"
+                },
+                json={
+                    "pickup": "Test pickup",
+                    "dropoff": "Test dropoff",
+                    "estimated_distance_km": 1,
+                },
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(book, range(2)))
+    assert sorted(results) == [201, 409], results
+    print(
+        "PostgreSQL API concurrency passed: one assignment and one booking committed."
+    )
 
 
 if __name__ == "__main__":

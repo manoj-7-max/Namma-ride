@@ -1,0 +1,12 @@
+[Unit]
+Description=Namma Ride PostgreSQL backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/ubuntu/Namma-ride
+Environment=BACKUP_ROOT=/var/backups/namma-ride
+Environment=BACKUP_RETENTION_DAYS=14
+ExecStart=/bin/bash scripts/backup_postgres.sh
+TimeoutStartSec=15min
