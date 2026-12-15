@@ -54,7 +54,12 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'TN19AB1234');
     await tester.tap(find.text('Request test OTP'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).at(4), '654321');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Six-digit OTP'),
+      '654321',
+    );
+    expect(find.text('Edit details'), findsOneWidget);
+    expect(find.text('Request new code'), findsOneWidget);
     await tester.tap(find.text('Verify and sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Vanakkam, Selvi!'), findsOneWidget);
