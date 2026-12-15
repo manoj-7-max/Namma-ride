@@ -62,7 +62,9 @@ void main() {
     await tester.tap(find.text('Create an account'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(2), 'Sample Person');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Email me a code'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Email me a code'));
     await tester.pumpAndSettle();
 
