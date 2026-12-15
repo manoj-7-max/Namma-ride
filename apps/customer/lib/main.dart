@@ -383,7 +383,10 @@ class _CustomerHomeState extends State<CustomerHome> {
           else
             ...rideDashboard(),
           const SizedBox(height: 16),
-          Text(message, key: const Key('message')),
+          Semantics(
+            liveRegion: true,
+            child: Text(message, key: const Key('message')),
+          ),
           const SizedBox(height: 20),
           if (loggedIn || !useEmailSignIn)
             Text(
@@ -564,7 +567,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 20),
-    Text('Ride options', style: Theme.of(context).textTheme.titleLarge),
+    Text('Choose your ride', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 8),
     TextField(
       controller: distance,
@@ -591,9 +594,10 @@ class _CustomerHomeState extends State<CustomerHome> {
               fareEstimate = null;
             }),
     ),
-    TextButton(
+    OutlinedButton.icon(
       onPressed: busy ? null : estimateFare,
-      child: Text(
+      icon: const Icon(Icons.calculate_outlined),
+      label: Text(
         fareEstimate == null
             ? 'Get server fare estimate'
             : 'Estimated fare ₹$fareEstimate',
