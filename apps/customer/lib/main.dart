@@ -35,16 +35,21 @@ class NammaRideCustomerApp extends StatelessWidget {
 }
 
 class CustomerHome extends StatefulWidget {
-  const CustomerHome({super.key, this.client});
+  const CustomerHome({
+    super.key,
+    this.client,
+    this.emailSignIn = useEmailSignIn,
+    this.serverBase = const String.fromEnvironment('API_BASE_URL'),
+  });
+  final bool emailSignIn;
+  final String serverBase;
   final http.Client? client;
   @override
   State<CustomerHome> createState() => _CustomerHomeState();
 }
 
 class _CustomerHomeState extends State<CustomerHome> {
-  final server = TextEditingController(
-    text: const String.fromEnvironment('API_BASE_URL'),
-  );
+  late final server = TextEditingController(text: widget.serverBase);
   final phone = TextEditingController();
   final contactPhone = TextEditingController();
   final name = TextEditingController();
@@ -59,7 +64,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   int? challengeId;
   String? userName;
   List<Map<String, dynamic>> rides = [];
-  String message = useEmailSignIn
+  late String message = widget.emailSignIn
       ? ''
       : 'Register or sign in with your phone number.';
   String vehicleCategory = 'auto';
@@ -69,8 +74,12 @@ class _CustomerHomeState extends State<CustomerHome> {
   bool showEmailProfile = false;
   bool emailOtpSession = false;
   bool googleLinked = false;
-  LatLng? pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
-  LatLng? dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
+  late LatLng? pickupPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.508, 79.884);
+  late LatLng? dropoffPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.515, 79.89);
   Timer? polling;
   Timer? reconnectTimer;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
@@ -117,8 +126,8 @@ class _CustomerHomeState extends State<CustomerHome> {
       lastEventId = 0;
       challengeId = null;
       rides = [];
-      pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
-      dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
+      pickupPoint = widget.emailSignIn ? null : const LatLng(12.508, 79.884);
+      dropoffPoint = widget.emailSignIn ? null : const LatLng(12.515, 79.89);
       pickup.clear();
       dropoff.clear();
       distance.clear();
@@ -163,20 +172,20 @@ class _CustomerHomeState extends State<CustomerHome> {
       setState(
         () => message =
             error ??
-            (useEmailSignIn
+            (widget.emailSignIn
                 ? 'Email and name are required.'
                 : 'Phone and name are required.'),
       );
       return;
     }
-    if (useEmailSignIn) {
+    if (widget.emailSignIn) {
       final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
       if (digits.length < 10 || digits.length > 15) {
         setState(() => message = 'Enter a valid mobile number.');
         return;
       }
     }
-    api = CustomerApi(server.text, httpClient);
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.requestOtp(
       phone: phone.text,
       name: name.text,
@@ -187,7 +196,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     setState(() {
       challengeId = result['challenge_id'] as int;
       otp.clear();
-      message = useEmailSignIn
+      message = widget.emailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
     });
@@ -203,13 +212,13 @@ class _CustomerHomeState extends State<CustomerHome> {
       phone: phone.text,
       otp: otp.text,
     );
-    await finishSignIn(result, emailOtp: useEmailSignIn);
+    await finishSignIn(result, emailOtp: widget.emailSignIn);
   });
 
   Future<void> signInWithGoogle() => run(() async {
     final idToken = await requestGoogleIdToken(server.text);
     if (idToken == null || !mounted) return;
-    api = CustomerApi(server.text, httpClient);
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.googleLogin(idToken);
     await finishSignIn(result, emailOtp: false);
   });
@@ -417,7 +426,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   Widget build(BuildContext context) {
-    if (!loggedIn && useEmailSignIn) {
+    if (!loggedIn && widget.emailSignIn) {
       return PremiumWelcome(
         isDriver: false,
         fields: authForm(),
@@ -453,7 +462,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
-          if (!useEmailSignIn)
+          if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
@@ -464,7 +473,7 @@ class _CustomerHomeState extends State<CustomerHome> {
             child: Text(message, key: const Key('message')),
           ),
           const SizedBox(height: 20),
-          if (loggedIn || !useEmailSignIn)
+          if (loggedIn || !widget.emailSignIn)
             Text(
               'No real payments or public ride operations.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -487,13 +496,13 @@ class _CustomerHomeState extends State<CustomerHome> {
   }
 
   List<Widget> authForm() => [
-    if (!useEmailSignIn)
+    if (!widget.emailSignIn)
       TextField(
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
     if (challengeId == null) ...[
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 10),
         TextField(
           controller: contactPhone,
@@ -509,26 +518,26 @@ class _CustomerHomeState extends State<CustomerHome> {
         const Text('We send your sign-in code to your email, not SMS.'),
       ],
       const SizedBox(height: 10),
-      if (!useEmailSignIn || showEmailStep)
+      if (!widget.emailSignIn || showEmailStep)
         TextField(
           controller: phone,
-          keyboardType: useEmailSignIn
+          keyboardType: widget.emailSignIn
               ? TextInputType.emailAddress
               : TextInputType.phone,
           decoration: const InputDecoration(
-            labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+            labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
             prefixIcon: Icon(
-              useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+              widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
             ),
           ),
         ),
-      if (useEmailSignIn && !showEmailStep) ...[
+      if (widget.emailSignIn && !showEmailStep) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : continueFromMobile,
           child: const Text('Continue'),
         ),
-      ] else if (useEmailSignIn && !showEmailProfile) ...[
+      ] else if (widget.emailSignIn && !showEmailProfile) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy
@@ -558,11 +567,11 @@ class _CustomerHomeState extends State<CustomerHome> {
         FilledButton(
           onPressed: busy ? null : requestOtp,
           child: const Text(
-            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+            widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
           message: googleSignInAvailable
