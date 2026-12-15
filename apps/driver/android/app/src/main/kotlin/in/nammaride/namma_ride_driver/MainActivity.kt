@@ -36,6 +36,8 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                         "clear" -> {
+                            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                            store.deleteEntry(alias)
                             check(preferences.edit().remove("ciphertext").commit())
                             result.success(null)
                         }
