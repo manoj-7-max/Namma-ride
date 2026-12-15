@@ -155,6 +155,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     );
     setState(() {
       challengeId = result['challenge_id'] as int;
+      otp.clear();
       message = useEmailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
@@ -343,17 +344,19 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior:
+            ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(16),
         children: [
           if (useEmailSignIn && !loggedIn)
             Container(
-              padding: const EdgeInsets.only(top: 28, bottom: 22),
+              padding: const EdgeInsets.only(top: 12, bottom: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Sign in to drive',
-                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1.4,
                     ),
@@ -373,9 +376,14 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: authForm(),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: authForm(),
+                    ),
+                  ),
                 ),
               ),
             )
@@ -402,48 +410,63 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
-    const SizedBox(height: 8),
-    TextField(
-      controller: phone,
-      keyboardType: useEmailSignIn
-          ? TextInputType.emailAddress
-          : TextInputType.phone,
-      decoration: const InputDecoration(
-        labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-        prefixIcon: Icon(
-          useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
-        ),
-      ),
-    ),
-    const SizedBox(height: 8),
-    TextField(
-      controller: name,
-      decoration: const InputDecoration(labelText: 'Driver name'),
-    ),
-    const SizedBox(height: 8),
-    TextField(
-      controller: vehicle,
-      decoration: const InputDecoration(labelText: 'Vehicle number'),
-    ),
-    const SizedBox(height: 8),
-    FilledButton(
-      onPressed: busy ? null : requestOtp,
-      child: const Text(
-        useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-      ),
-    ),
-    if (useEmailSignIn && challengeId == null) ...[
+    if (challengeId == null) ...[
       const SizedBox(height: 8),
       TextField(
-        controller: contactPhone,
-        keyboardType: TextInputType.phone,
+        controller: phone,
+        keyboardType: useEmailSignIn
+            ? TextInputType.emailAddress
+            : TextInputType.phone,
         decoration: const InputDecoration(
-          labelText: 'Contact phone (required for new accounts)',
-          helperText: 'Your sign-in code goes to email.',
+          labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+          prefixIcon: Icon(
+            useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+          ),
         ),
       ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: name,
+        decoration: const InputDecoration(labelText: 'Driver name'),
+      ),
+      const SizedBox(height: 8),
+      TextField(
+        controller: vehicle,
+        decoration: const InputDecoration(labelText: 'Vehicle number'),
+      ),
+      const SizedBox(height: 8),
+      if (useEmailSignIn) ...[
+        const SizedBox(height: 8),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Contact phone (required for new accounts)',
+            helperText: 'Already registered? You can leave this blank.',
+          ),
+        ),
+      ],
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: busy ? null : requestOtp,
+        child: const Text(
+          useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+        ),
+      ),
+      if (useEmailSignIn) ...[
+        const SizedBox(height: 12),
+        Tooltip(
+          message: 'Google sign-in is not configured yet. Use email instead.',
+          child: OutlinedButton.icon(
+            onPressed: null,
+            icon: const Icon(Icons.account_circle_outlined),
+            label: const Text('Continue with Google'),
+          ),
+        ),
+      ],
     ],
     if (challengeId != null) ...[
+      Text('Code requested for ${phone.text.trim()}'),
       const SizedBox(height: 8),
       TextField(
         controller: otp,
@@ -453,6 +476,25 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       FilledButton(
         onPressed: busy ? null : verifyOtp,
         child: const Text('Verify and sign in'),
+      ),
+      Wrap(
+        spacing: 8,
+        children: [
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    challengeId = null;
+                    otp.clear();
+                    message = 'Edit your details and request a fresh code.';
+                  }),
+            child: const Text('Edit details'),
+          ),
+          TextButton(
+            onPressed: busy ? null : requestOtp,
+            child: const Text('Request new code'),
+          ),
+        ],
       ),
     ],
   ];
