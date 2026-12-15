@@ -55,7 +55,7 @@ def test_first_link_requires_otp_and_no_email_auto_link(account):
             json=token,
             headers=authorization(account, "google"),
         ).status_code
-        == 403
+        == 401
     )
     assert client.post(
         "/api/v1/auth/google/link",
@@ -158,6 +158,7 @@ def test_google_sessions_are_revoked_without_changing_email_otp(account, monkeyp
     old = headers_for_google()
     assert client.get(protected, headers=old).status_code == 200
     assert client.post(unlink, headers=old).status_code == 403
+    assert client.post(link, json=token, headers=old).status_code == 403
     settings = get_settings()
     monkeypatch.setattr(settings, "google_server_client_id", "")
     assert client.get(protected, headers=old).status_code == 401
