@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'premium_welcome.dart';
 
 void main() => runApp(const NammaRideDriverApp());
 
@@ -51,6 +52,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   int? challengeId;
   bool approved = false;
   bool busy = false;
+  bool showEmailProfile = false;
   String? driverName;
   String message = 'Register or sign in. Admin approval is required for rides.';
   List<Map<String, dynamic>> requests = [];
@@ -330,7 +332,18 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (!loggedIn && useEmailSignIn) {
+      return PremiumWelcome(
+        isDriver: true,
+        fields: authForm(),
+        message: message,
+      );
+    }
+    return dashboardScaffold(context);
+  }
+
+  Widget dashboardScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Namma Ride · Driver'),
       actions: [
@@ -347,49 +360,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
-          if (useEmailSignIn && !loggedIn)
-            Container(
-              padding: const EdgeInsets.only(top: 12, bottom: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sign in to drive',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Sign in to manage ride requests and your availability.',
-                  ),
-                ],
-              ),
-            )
-          else if (!useEmailSignIn)
+          if (!useEmailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
-          if (!loggedIn && useEmailSignIn)
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: authForm(),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          else if (!loggedIn)
-            ...authForm()
-          else
-            ...driverDashboard(),
+          if (!loggedIn) ...authForm() else ...driverDashboard(),
           const SizedBox(height: 16),
           Semantics(
             liveRegion: true,
@@ -426,35 +401,54 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           ),
         ),
       ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: name,
-        decoration: const InputDecoration(labelText: 'Driver name'),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: vehicle,
-        decoration: const InputDecoration(labelText: 'Vehicle number'),
-      ),
-      const SizedBox(height: 8),
-      if (useEmailSignIn) ...[
+      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () {
+                  if (phone.text.trim().isEmpty) {
+                    setState(() => message = 'Enter your email to continue.');
+                    return;
+                  }
+                  setState(() {
+                    showEmailProfile = true;
+                    message = '';
+                  });
+                },
+          child: const Text('Continue'),
+        ),
+      ] else ...[
         const SizedBox(height: 8),
         TextField(
-          controller: contactPhone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Contact phone (required for new accounts)',
-            helperText: 'Already registered? You can leave this blank.',
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Driver name'),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: vehicle,
+          decoration: const InputDecoration(labelText: 'Vehicle number'),
+        ),
+        const SizedBox(height: 8),
+        if (useEmailSignIn) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: contactPhone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Contact phone (required for new accounts)',
+              helperText: 'Already registered? You can leave this blank.',
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestOtp,
+          child: const Text(
+            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      const SizedBox(height: 12),
-      FilledButton(
-        onPressed: busy ? null : requestOtp,
-        child: const Text(
-          useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-        ),
-      ),
       if (useEmailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
