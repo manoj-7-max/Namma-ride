@@ -497,7 +497,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       style: Theme.of(context).textTheme.headlineSmall,
     ),
     const SizedBox(height: 4),
-    Text('Where to?', style: Theme.of(context).textTheme.headlineMedium),
+    Text('1. Where to?', style: Theme.of(context).textTheme.headlineMedium),
     const Text('Madurantakam and Cheyyur · planned service area'),
     const SizedBox(height: 12),
     const Text('Tap the map to select your pickup and drop-off.'),
@@ -567,7 +567,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 20),
-    Text('Choose your ride', style: Theme.of(context).textTheme.titleLarge),
+    Text('2. Choose your ride', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 8),
     TextField(
       controller: distance,
@@ -597,12 +597,18 @@ class _CustomerHomeState extends State<CustomerHome> {
     OutlinedButton.icon(
       onPressed: busy ? null : estimateFare,
       icon: const Icon(Icons.calculate_outlined),
-      label: Text(
-        fareEstimate == null
-            ? 'Get server fare estimate'
-            : 'Estimated fare ₹$fareEstimate',
-      ),
+      label: Text(fareEstimate == null ? 'Get fare estimate' : 'Recalculate'),
     ),
+    if (fareEstimate != null)
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.receipt_long_outlined),
+          title: Text('Estimated fare ₹$fareEstimate'),
+          subtitle: Text(
+            '${vehicleCategory.toUpperCase()} · ${distance.text.trim()} km · Demo only',
+          ),
+        ),
+      ),
     const SizedBox(height: 10),
     FilledButton(
       onPressed: busy ? null : book,
