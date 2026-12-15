@@ -19,8 +19,10 @@ void main() {
   testWidgets('driver signs in and sees pending approval', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    var requests = 0;
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/otp/request')) {
+        requests++;
         return http.Response(
           jsonEncode({'challenge_id': 8, 'expires_in_seconds': 300}),
           200,
@@ -54,6 +56,14 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'TN19AB1234');
     await tester.tap(find.text('Request test OTP'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Six-digit OTP'), findsNothing);
+    await tester.tap(find.text('Request test OTP'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Request new code'));
+    await tester.pumpAndSettle();
+    expect(requests, 3);
     await tester.enterText(
       find.widgetWithText(TextField, 'Six-digit OTP'),
       '654321',
