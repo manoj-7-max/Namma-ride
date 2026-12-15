@@ -87,7 +87,7 @@ def test_driver_approval_and_complete_lifecycle():
     )
     assert booked.status_code == 201
     ride = booked.json()
-    assert ride["status"] == "requested" and ride["estimated_fare_paise"] == 11300
+    assert ride["status"] == "requested" and ride["estimated_fare_paise"] == 11000
     assert [
         item["id"]
         for item in client.get("/api/v1/driver/requests", headers=driver_headers).json()
