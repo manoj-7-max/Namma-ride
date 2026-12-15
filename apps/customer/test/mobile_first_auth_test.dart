@@ -29,6 +29,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     expect(find.text('Mobile number'), findsOneWidget);
     expect(find.text('Email address'), findsNothing);
     await tester.tap(find.text('Continue'));
@@ -42,8 +43,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email address'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(1), 'test@example.com');
-    await tester.ensureVisible(find.text('Continue with email'));
-    await tester.tap(find.text('Continue with email'));
+    await tester.ensureVisible(find.text('Create an account'));
+    await tester.tap(find.text('Create an account'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(2), 'Sample Person');
     await tester.ensureVisible(find.text('Email me a code'));
