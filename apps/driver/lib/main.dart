@@ -344,8 +344,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ),
     body: SafeArea(
       child: ListView(
-        keyboardDismissBehavior:
-            ScrollViewKeyboardDismissBehavior.onDrag,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
           if (useEmailSignIn && !loggedIn)
