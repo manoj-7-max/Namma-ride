@@ -221,9 +221,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       contactPhone.clear();
       otp.clear();
       vehicle.clear();
-      message = cleared
-          ? 'Signed out.'
-          : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
       restoreUnavailable = !cleared;
     });
   }
@@ -267,8 +265,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         showEmailProfile = true;
-        message =
-            'This server still needs your profile details before sending a code.';
+        message = 'This server still needs your profile details before sending a code.';
       });
     }
   }
