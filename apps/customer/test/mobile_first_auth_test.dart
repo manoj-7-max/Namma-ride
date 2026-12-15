@@ -1,10 +1,24 @@
 import 'dart:convert';
 
 import 'package:namma_ride_customer/main.dart';
+import 'package:namma_ride_customer/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+
+class EmptyVault implements SessionVault {
+  const EmptyVault();
+
+  @override
+  Future<String?> read() async => null;
+
+  @override
+  Future<void> write(String value) async {}
+
+  @override
+  Future<void> clear() async {}
+}
 
 void main() {
   testWidgets('mobile first, then email, then an email-only OTP request', (
@@ -25,6 +39,7 @@ void main() {
         home: CustomerHome(
           client: client,
           emailSignIn: true,
+          sessionVault: const EmptyVault(),
           serverBase: 'https://example.invalid',
         ),
       ),
