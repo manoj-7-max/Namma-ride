@@ -558,22 +558,32 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   ];
 
   Widget requestCard(Map<String, dynamic> ride) => Card(
-    child: ListTile(
-      title: Text('${ride['pickup']} → ${ride['dropoff']}'),
-      subtitle: Text(
-        '${ride['vehicle_category'] ?? 'auto'} · Demo estimate ₹${ride['estimated_fare_rupees']}',
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-      trailing: Wrap(
-        spacing: 4,
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextButton(
-            onPressed: busy ? null : () => reject(ride['id'] as int),
-            child: const Text('Reject'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.route_outlined),
+            title: Text('${ride['pickup']} → ${ride['dropoff']}'),
+            subtitle: Text(
+              '${ride['vehicle_category'] ?? 'auto'} · Demo estimate ₹${ride['estimated_fare_rupees']}',
+            ),
           ),
-          FilledButton(
-            onPressed: busy ? null : () => accept(ride['id'] as int),
-            child: const Text('Accept'),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: busy ? null : () => reject(ride['id'] as int),
+                child: const Text('Reject'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : () => accept(ride['id'] as int),
+                child: const Text('Accept'),
+              ),
+            ],
           ),
         ],
       ),
