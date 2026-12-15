@@ -65,6 +65,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
+  bool showEmailStep = false;
   bool showEmailProfile = false;
   bool emailOtpSession = false;
   bool googleLinked = false;
@@ -107,6 +108,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (!mounted) return;
     setState(() {
       api = null;
+      showEmailStep = false;
       showEmailProfile = false;
       emailOtpSession = false;
       googleLinked = false;
@@ -166,6 +168,13 @@ class _CustomerHomeState extends State<CustomerHome> {
                 : 'Phone and name are required.'),
       );
       return;
+    }
+    if (useEmailSignIn) {
+      final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 10 || digits.length > 15) {
+        setState(() => message = 'Enter a valid mobile number.');
+        return;
+      }
     }
     api = CustomerApi(server.text, httpClient);
     final result = await api!.requestOtp(
@@ -465,6 +474,18 @@ class _CustomerHomeState extends State<CustomerHome> {
     ),
   );
 
+  void continueFromMobile() {
+    final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 10 || digits.length > 15) {
+      setState(() => message = 'Enter a valid mobile number to continue.');
+      return;
+    }
+    setState(() {
+      showEmailStep = true;
+      message = '';
+    });
+  }
+
   List<Widget> authForm() => [
     if (!useEmailSignIn)
       TextField(
@@ -472,20 +493,42 @@ class _CustomerHomeState extends State<CustomerHome> {
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
     if (challengeId == null) ...[
-      const SizedBox(height: 10),
-      TextField(
-        controller: phone,
-        keyboardType: useEmailSignIn
-            ? TextInputType.emailAddress
-            : TextInputType.phone,
-        decoration: const InputDecoration(
-          labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-          prefixIcon: Icon(
-            useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+      if (useEmailSignIn) ...[
+        const SizedBox(height: 10),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          enabled: !busy,
+          decoration: const InputDecoration(
+            labelText: 'Mobile number',
+            prefixIcon: Icon(Icons.phone_android_rounded),
           ),
         ),
-      ),
-      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 8),
+        const Text('We send your sign-in code to your email, not SMS.'),
+      ],
+      const SizedBox(height: 10),
+      if (!useEmailSignIn || showEmailStep)
+        TextField(
+          controller: phone,
+          keyboardType: useEmailSignIn
+              ? TextInputType.emailAddress
+              : TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+            prefixIcon: Icon(
+              useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+            ),
+          ),
+        ),
+      if (useEmailSignIn && !showEmailStep) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : continueFromMobile,
+          child: const Text('Continue'),
+        ),
+      ] else if (useEmailSignIn && !showEmailProfile) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy
@@ -500,7 +543,7 @@ class _CustomerHomeState extends State<CustomerHome> {
                     message = '';
                   });
                 },
-          child: const Text('Continue'),
+          child: const Text('Continue with email'),
         ),
       ] else ...[
         const SizedBox(height: 10),
@@ -511,17 +554,6 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
         ),
         const SizedBox(height: 10),
-        if (useEmailSignIn) ...[
-          const SizedBox(height: 8),
-          TextField(
-            controller: contactPhone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Contact phone (required for new accounts)',
-              helperText: 'Already registered? You can leave this blank.',
-            ),
-          ),
-        ],
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : requestOtp,
