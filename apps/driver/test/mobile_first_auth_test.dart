@@ -63,7 +63,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(2), 'Sample Person');
     await tester.enterText(find.byType(TextField).at(3), 'TN19AB1234');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Email me a code'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Email me a code'));
     await tester.pumpAndSettle();
 
