@@ -62,6 +62,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
+  bool showEmailProfile = false;
   LatLng? pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
   LatLng? dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
   Timer? polling;
@@ -410,32 +411,51 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
         ),
       ),
-      const SizedBox(height: 10),
-      TextField(
-        controller: name,
-        decoration: const InputDecoration(
-          labelText: 'Name (required for registration)',
+      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () {
+                  if (phone.text.trim().isEmpty) {
+                    setState(() => message = 'Enter your email to continue.');
+                    return;
+                  }
+                  setState(() {
+                    showEmailProfile = true;
+                    message = '';
+                  });
+                },
+          child: const Text('Continue'),
         ),
-      ),
-      const SizedBox(height: 10),
-      if (useEmailSignIn) ...[
-        const SizedBox(height: 8),
+      ] else ...[
+        const SizedBox(height: 10),
         TextField(
-          controller: contactPhone,
-          keyboardType: TextInputType.phone,
+          controller: name,
           decoration: const InputDecoration(
-            labelText: 'Contact phone (required for new accounts)',
-            helperText: 'Already registered? You can leave this blank.',
+            labelText: 'Name (required for registration)',
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (useEmailSignIn) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: contactPhone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Contact phone (required for new accounts)',
+              helperText: 'Already registered? You can leave this blank.',
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestOtp,
+          child: const Text(
+            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      const SizedBox(height: 12),
-      FilledButton(
-        onPressed: busy ? null : requestOtp,
-        child: const Text(
-          useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-        ),
-      ),
       if (useEmailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
