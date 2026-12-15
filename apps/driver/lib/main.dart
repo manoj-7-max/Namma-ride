@@ -52,6 +52,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   int? challengeId;
   bool approved = false;
   bool busy = false;
+  bool showEmailProfile = false;
   String? driverName;
   String message = 'Register or sign in. Admin approval is required for rides.';
   List<Map<String, dynamic>> requests = [];
@@ -400,35 +401,54 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           ),
         ),
       ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: name,
-        decoration: const InputDecoration(labelText: 'Driver name'),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: vehicle,
-        decoration: const InputDecoration(labelText: 'Vehicle number'),
-      ),
-      const SizedBox(height: 8),
-      if (useEmailSignIn) ...[
+      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () {
+                  if (phone.text.trim().isEmpty) {
+                    setState(() => message = 'Enter your email to continue.');
+                    return;
+                  }
+                  setState(() {
+                    showEmailProfile = true;
+                    message = '';
+                  });
+                },
+          child: const Text('Continue'),
+        ),
+      ] else ...[
         const SizedBox(height: 8),
         TextField(
-          controller: contactPhone,
-          keyboardType: TextInputType.phone,
-          decoration: const InputDecoration(
-            labelText: 'Contact phone (required for new accounts)',
-            helperText: 'Already registered? You can leave this blank.',
+          controller: name,
+          decoration: const InputDecoration(labelText: 'Driver name'),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: vehicle,
+          decoration: const InputDecoration(labelText: 'Vehicle number'),
+        ),
+        const SizedBox(height: 8),
+        if (useEmailSignIn) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: contactPhone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Contact phone (required for new accounts)',
+              helperText: 'Already registered? You can leave this blank.',
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestOtp,
+          child: const Text(
+            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      const SizedBox(height: 12),
-      FilledButton(
-        onPressed: busy ? null : requestOtp,
-        child: const Text(
-          useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-        ),
-      ),
       if (useEmailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
