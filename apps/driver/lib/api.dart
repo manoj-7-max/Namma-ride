@@ -10,7 +10,8 @@ class ApiException implements Exception {
 }
 
 class DriverApi {
-  DriverApi(this.baseUrl, this.client);
+  DriverApi(this.baseUrl, this.client, {this.emailSignIn = useEmailSignIn});
+  final bool emailSignIn;
   final String baseUrl;
   final http.Client client;
   String? token;
@@ -46,10 +47,10 @@ class DriverApi {
     String? contactPhone,
   }) async => (await _send(
     'POST',
-    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
+    emailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
     body: {
-      useEmailSignIn ? 'email' : 'phone': phone,
-      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
+      emailSignIn ? 'email' : 'phone': phone,
+      if (emailSignIn && contactPhone != null) 'contact_phone': contactPhone,
       'role': 'driver',
       'display_name': name,
       'vehicle_number': vehicle,
@@ -62,10 +63,10 @@ class DriverApi {
   ) async {
     final result = await _send(
       'POST',
-      useEmailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
+      emailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
       body: {
         'challenge_id': challengeId,
-        useEmailSignIn ? 'email' : 'phone': phone,
+        emailSignIn ? 'email' : 'phone': phone,
         'otp': otp,
       },
     );
