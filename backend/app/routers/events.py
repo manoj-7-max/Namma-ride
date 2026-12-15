@@ -6,9 +6,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, require_role
+from app.auth import Principal, google_session_valid, require_role
 from app.database import get_db, get_engine
-from app.models import Ride, RideEvent
+from app.models import Ride, RideEvent, User
 from app.schemas import RideEventOut
 
 router = APIRouter(prefix="/api/v1/rides", tags=["ride events"])
@@ -54,6 +54,10 @@ async def stream_ride_events(
             if await request.is_disconnected():
                 break
             with Session(get_engine()) as session:
+                if principal.method == "google" and not google_session_valid(
+                    principal, session.get(User, principal.user.id)
+                ):
+                    break
                 events = session.scalars(
                     select(RideEvent)
                     .where(RideEvent.ride_id == ride_id, RideEvent.id > cursor)

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'google_identity.dart';
 import 'premium_welcome.dart';
 
 void main() => runApp(const NammaRideDriverApp());
@@ -53,6 +54,8 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   bool approved = false;
   bool busy = false;
   bool showEmailProfile = false;
+  bool emailOtpSession = false;
+  bool googleLinked = false;
   String? driverName;
   String message = 'Register or sign in. Admin approval is required for rides.';
   List<Map<String, dynamic>> requests = [];
@@ -103,6 +106,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       api = null;
+      showEmailProfile = false;
+      emailOtpSession = false;
+      googleLinked = false;
       liveEvents = null;
       watchedRideId = null;
       lastEventId = 0;
@@ -136,13 +142,15 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   Future<void> requestOtp() => run(() async {
     final uri = Uri.tryParse(server.text.trim());
-    if (uri == null ||
-        uri.host.isEmpty ||
-        phone.text.isEmpty ||
-        name.text.isEmpty ||
-        vehicle.text.isEmpty) {
+    if (uri == null || uri.host.isEmpty) {
+      setState(() => message = 'The API URL is not configured correctly.');
+      return;
+    }
+    if (phone.text.isEmpty || name.text.isEmpty || vehicle.text.isEmpty) {
       setState(
-        () => message = 'API URL, phone, name and vehicle number are required.',
+        () => message = useEmailSignIn
+            ? 'Email, name and vehicle number are required.'
+            : 'Phone, name and vehicle number are required.',
       );
       return;
     }
@@ -170,8 +178,68 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       return;
     }
     final result = await api!.verifyOtp(challengeId!, phone.text, otp.text);
+    await finishSignIn(result, emailOtp: useEmailSignIn);
+  });
+
+  Future<void> signInWithGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    api = DriverApi(server.text, httpClient);
+    final result = await api!.googleLogin(idToken);
+    await finishSignIn(result, emailOtp: false);
+  });
+
+  Future<void> linkGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    await api!.linkGoogle(idToken);
+    if (!mounted) return;
+    setState(() {
+      googleLinked = true;
+      message = 'Google linked. You can use it next time you sign in.';
+    });
+  });
+
+  Future<void> unlinkGoogle() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unlink Google?'),
+        content: const Text(
+          'This signs out other Google sessions. Email sign-in stays available.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep linked'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await run(() async {
+      await api!.unlinkGoogle();
+      if (!mounted) return;
+      setState(() {
+        googleLinked = false;
+        message = 'Google unlinked. Other Google sessions have ended.';
+      });
+    });
+  }
+
+  Future<void> finishSignIn(
+    Map<String, dynamic> result, {
+    required bool emailOtp,
+  }) async {
+    if (!mounted) return;
     final user = result['user'] as Map<String, dynamic>;
     setState(() {
+      emailOtpSession = emailOtp;
+      googleLinked = user['google_linked'] == true;
       driverName = user['display_name'] as String;
       approved = user['driver_approved'] as bool;
       message = approved
@@ -179,7 +247,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           : 'Signed in. Waiting for admin approval.';
     });
     if (approved) await refresh();
-  });
+  }
 
   Future<void> refresh() async {
     try {
@@ -452,9 +520,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       if (useEmailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
-          message: 'Google sign-in is not configured yet. Use email instead.',
+          message: googleSignInAvailable
+              ? 'First use: sign in with email OTP, then link Google.'
+              : 'Google sign-in is not configured yet. Use email instead.',
           child: OutlinedButton.icon(
-            onPressed: null,
+            onPressed: busy || !googleSignInAvailable ? null : signInWithGoogle,
             icon: const Icon(Icons.account_circle_outlined),
             label: const Text('Continue with Google'),
           ),
@@ -496,6 +566,18 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   ];
 
   List<Widget> driverDashboard() => [
+    if (emailOtpSession && googleLinked)
+      TextButton.icon(
+        onPressed: busy ? null : unlinkGoogle,
+        icon: const Icon(Icons.link_off),
+        label: const Text('Unlink Google account'),
+      ),
+    if (emailOtpSession && googleSignInAvailable && !googleLinked)
+      OutlinedButton.icon(
+        onPressed: busy ? null : linkGoogle,
+        icon: const Icon(Icons.link),
+        label: const Text('Link Google account'),
+      ),
     Text(
       'Vanakkam, $driverName!',
       style: Theme.of(context).textTheme.headlineSmall,
