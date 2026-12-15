@@ -12,7 +12,13 @@ class AndroidSessionVault implements SessionVault {
   static const _channel = MethodChannel('in.nammaride/session');
 
   @override
-  Future<String?> read() => _channel.invokeMethod<String>('read');
+  Future<String?> read() async {
+    try {
+      return await _channel.invokeMethod<String>('read');
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   @override
   Future<void> write(String value) =>
