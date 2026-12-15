@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.database import get_engine
-from app.routers import admin, auth, events, locations, rides
+from app.routers import admin, auth, events, google_auth, locations, rides
 
 settings = get_settings()
 app = FastAPI(title="Namma Ride API", version="0.3.2")
@@ -21,6 +21,7 @@ app.add_middleware(
     ],
 )
 app.include_router(auth.router)
+app.include_router(google_auth.router)
 app.include_router(rides.router)
 app.include_router(admin.router)
 app.include_router(locations.router)

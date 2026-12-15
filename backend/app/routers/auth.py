@@ -140,7 +140,10 @@ def verify_email_code(payload: EmailOTPVerify, db: Session = Depends(get_db)):
     elif user.contact_phone is None and challenge.contact_phone:
         user.contact_phone = challenge.contact_phone
     db.commit()
-    return TokenOut(access_token=issue_token(user.role, user.id), user=user_out(user))
+    return TokenOut(
+        access_token=issue_token(user.role, user.id, method="email_otp"),
+        user=user_out(user),
+    )
 
 
 @router.post("/otp/request")

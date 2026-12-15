@@ -16,22 +16,46 @@ class DriverApi {
   String? token;
   String get base => baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  Future<Map<String, dynamic>> googleLogin(String idToken) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/google/login',
+      body: {'id_token': idToken, 'role': 'driver'},
+    );
+    token = result['access_token'] as String;
+    return result as Map<String, dynamic>;
+  }
+
+  Future<void> linkGoogle(String idToken) async {
+    await _send(
+      'POST',
+      '/api/v1/auth/google/link',
+      auth: true,
+      body: {'id_token': idToken},
+    );
+  }
+
   Future<Map<String, dynamic>> requestOtp(
     String phone,
     String name,
     String vehicle, {
     String? contactPhone,
-  }) async => (await _send(
-    'POST',
-    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
-    body: {
-      useEmailSignIn ? 'email' : 'phone': phone,
-      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
-      'role': 'driver',
-      'display_name': name,
-      'vehicle_number': vehicle,
-    },
-  )) as Map<String, dynamic>;
+  }) async =>
+      (await _send(
+            'POST',
+            useEmailSignIn
+                ? '/api/v1/auth/email/request'
+                : '/api/v1/auth/otp/request',
+            body: {
+              useEmailSignIn ? 'email' : 'phone': phone,
+              if (useEmailSignIn && contactPhone != null)
+                'contact_phone': contactPhone,
+              'role': 'driver',
+              'display_name': name,
+              'vehicle_number': vehicle,
+            },
+          ))
+          as Map<String, dynamic>;
   Future<Map<String, dynamic>> verifyOtp(
     int challengeId,
     String phone,
@@ -63,29 +87,32 @@ class DriverApi {
           as Map<String, dynamic>;
   Future<Map<String, dynamic>> status(int id, String status) async =>
       (await _send(
-        'PATCH',
-        '/api/v1/rides/$id/status',
-        auth: true,
-        body: {'status': status},
-      )) as Map<String, dynamic>;
+            'PATCH',
+            '/api/v1/rides/$id/status',
+            auth: true,
+            body: {'status': status},
+          ))
+          as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> updateLocation({
     required double latitude,
     required double longitude,
     required double accuracy,
     required bool available,
-  }) async => (await _send(
-    'PUT',
-    '/api/v1/driver/location',
-    auth: true,
-    body: {
-      'latitude': latitude,
-      'longitude': longitude,
-      'accuracy_m': accuracy,
-      'captured_at': DateTime.now().toUtc().toIso8601String(),
-      'available': available,
-    },
-  )) as Map<String, dynamic>;
+  }) async =>
+      (await _send(
+            'PUT',
+            '/api/v1/driver/location',
+            auth: true,
+            body: {
+              'latitude': latitude,
+              'longitude': longitude,
+              'accuracy_m': accuracy,
+              'captured_at': DateTime.now().toUtc().toIso8601String(),
+              'available': available,
+            },
+          ))
+          as Map<String, dynamic>;
 
   Stream<Map<String, dynamic>> watchEvents(
     int rideId, {

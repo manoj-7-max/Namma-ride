@@ -40,6 +40,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str | None] = mapped_column(String(13), unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    google_subject: Mapped[str | None] = mapped_column(String(255), unique=True)
     contact_phone: Mapped[str | None] = mapped_column(String(13))
     display_name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10), index=True)

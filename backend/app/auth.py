@@ -22,6 +22,8 @@ class Principal:
     role: str
     user: User | None
     permissions: frozenset[str] = frozenset()
+    method: str | None = None
+    issued_at: int | None = None
 
 
 def utc_now() -> datetime:
@@ -42,6 +44,7 @@ def issue_token(
     user_id: int | None = None,
     permissions: tuple[str, ...] = (),
     ttl_minutes: int | None = None,
+    method: str | None = None,
 ) -> str:
     settings = get_settings()
     now = datetime.now(UTC)
@@ -52,6 +55,7 @@ def issue_token(
         "iat": now,
         "exp": now + timedelta(minutes=ttl_minutes or settings.jwt_ttl_minutes),
         "permissions": list(permissions),
+        "amr": method,
     }
     return jwt.encode(
         payload, settings.jwt_secret.get_secret_value(), algorithm="HS256"
@@ -84,7 +88,9 @@ def current_principal(
         raise HTTPException(403, "Account is inactive")
     if user.role == "driver" and user.driver_suspended:
         raise HTTPException(403, "Driver account is suspended")
-    return Principal(role=role, user=user)
+    return Principal(
+        role=role, user=user, method=payload.get("amr"), issued_at=payload.get("iat")
+    )
 
 
 def require_role(*roles: str):

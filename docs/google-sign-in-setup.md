@@ -1,9 +1,28 @@
-# Google sign-in setup (disabled)
+# Enable Google sign-in for Android
 
-The Google button is a disabled UI placeholder. Email OTP remains the active sign-in path. Supplying a client ID does not enable Google sign-in until the Android and backend integration is implemented and verified.
+Google sign-in is disabled by default. The Customer and Driver apps use Flutter's [google_sign_in
+7.2.0](https://pub.dev/packages/google_sign_in/versions/7.2.0). The API follows
+[Google's server validation guidance](https://developers.google.com/identity/sign-in/android/backend-auth).
 
-1. In your Google Cloud project, set up the OAuth consent screen and add test users while it is in testing. Create a **Web application** OAuth client ID for Android's server client ID and the API's expected token audience. Do not send or embed a client secret in Flutter.
-2. Create separate **Android** OAuth clients for each exact application ID and its APK signing certificate SHA-1. Pilot IDs are `in.nammaride.namma_ride_customer.pilot` and `in.nammaride.namma_ride_driver.pilot`. Public builds without the suffix must use their own release certificate fingerprints; Play App Signing uses the Play app-signing certificate, not the upload certificate. CI debug certificates can change, so use a controlled signing key for Google-enabled tests.
-3. Wire the Flutter SDK with a build-time `GOOGLE_SERVER_CLIENT_ID` (empty by default). Enable the control only once the client configuration and server endpoint are ready. Send the Google ID token to the API over HTTPS; never log tokens. No client-side trust or alternate session issuance.
-4. On the API, verify signature with Google's current keys, expected issuer, exact audience, expiry, verified email, and nonce if the flow uses one. Use provider and stable subject as the account identity. Do not silently merge a Google identity into an existing account by email alone; link through an authenticated existing session. Keep Customer/Driver role checks, new-user contact phone, and Driver admin approval. Issue the normal server session after validation.
-5. Test missing configuration, user cancellation, invalid/wrong-audience/expired token, role separation, account linking, pending Driver approval and logout on physical phones before enabling. Confirm existing email OTP remains usable.
+1. Configure the Google Auth consent screen and test users. Create a **Web application** OAuth client ID.
+   Set that same public ID as server environment variable `GOOGLE_SERVER_CLIENT_ID` and Flutter build
+   flag `--dart-define=GOOGLE_SERVER_CLIENT_ID=<web-client-id>` alongside the existing
+   API URL and email sign-in flags. Never put an OAuth client secret in an APK or chat.
+2. Create Android OAuth clients for each exact application ID and signing certificate SHA-1.
+   Pilot IDs are `in.nammaride.namma_ride_customer.pilot` and
+   `in.nammaride.namma_ride_driver.pilot`. For public apps use the public application IDs and
+   actual release/Play App Signing certificate, not the upload certificate. Do not use unstable
+   runner-generated debug certificates for an OAuth test program.
+3. Apply migration `0009 → 0010` in staging. Use HTTPS and configure ingress request/body
+   limits for the auth routes before exposing them publicly; app and backend configuration must agree.
+4. First use: complete email OTP sign-in (including contact phone for a new account), then tap
+   **Link Google account** within five minutes and choose the same verified email. No email match
+   auto-links accounts. Later use **Continue with Google** from the corresponding Customer or Driver app.
+   Existing driver approval is not changed by linking or sign-in.
+5. Verify both configured Android builds on phones: cancellation, wrong account, stale session,
+   correct link, correct subsequent login, role separation, logout and fallback email OTP. Confirm
+   actual Google integration with test users before enabling production.
+
+The server validates Google JWT signature, issuer, audience, expiry, issued-at and verified email.
+It stores the stable Google subject, not any Google token. Login by Google does not register accounts.
+To disable rollout, remove the server setting and omit the Flutter define; email OTP remains available.
