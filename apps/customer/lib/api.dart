@@ -38,6 +38,10 @@ class CustomerApi {
     );
   }
 
+  Future<void> unlinkGoogle() async {
+    await _send('POST', '/api/v1/auth/google/unlink', authenticated: true);
+  }
+
   Future<Map<String, dynamic>> requestOtp({
     required String phone,
     required String name,

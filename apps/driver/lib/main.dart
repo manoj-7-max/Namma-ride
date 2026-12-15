@@ -195,6 +195,37 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     });
   });
 
+  Future<void> unlinkGoogle() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unlink Google?'),
+        content: const Text(
+          'This signs out other Google sessions. Email sign-in stays available.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep linked'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await run(() async {
+      await api!.unlinkGoogle();
+      if (!mounted) return;
+      setState(() {
+        googleLinked = false;
+        message = 'Google unlinked. Other Google sessions have ended.';
+      });
+    });
+  }
+
   Future<void> finishSignIn(
     Map<String, dynamic> result, {
     required bool emailOtp,
@@ -203,6 +234,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     final user = result['user'] as Map<String, dynamic>;
     setState(() {
       emailOtpSession = emailOtp;
+      googleLinked = user['google_linked'] == true;
       driverName = user['display_name'] as String;
       approved = user['driver_approved'] as bool;
       message = approved
@@ -537,6 +569,12 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   ];
 
   List<Widget> driverDashboard() => [
+    if (emailOtpSession && googleLinked)
+      TextButton.icon(
+        onPressed: busy ? null : unlinkGoogle,
+        icon: const Icon(Icons.link_off),
+        label: const Text('Unlink Google account'),
+      ),
     if (emailOtpSession && googleSignInAvailable && !googleLinked)
       OutlinedButton.icon(
         onPressed: busy ? null : linkGoogle,

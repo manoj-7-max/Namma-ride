@@ -75,6 +75,7 @@ class UserOut(BaseModel):
     vehicle_number: str | None
     is_active: bool = True
     driver_suspended: bool = False
+    google_linked: bool = False
 
 
 class TokenOut(BaseModel):

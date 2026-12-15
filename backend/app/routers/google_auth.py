@@ -1,4 +1,6 @@
 from datetime import UTC, datetime
+from threading import Lock
+from time import monotonic
 from typing import Literal
 
 import jwt
@@ -17,7 +19,38 @@ from app.schemas import TokenOut
 
 router = APIRouter(prefix="/api/v1/auth/google", tags=["authentication"])
 issuers = {"accounts.google.com", "https://accounts.google.com"}
-jwks = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", timeout=5)
+jwks = jwt.PyJWKClient(
+    "https://www.googleapis.com/oauth2/v3/certs", timeout=3, cache_jwk_set=False
+)
+_jwks_lock = Lock()
+_jwks_cache: tuple[float, list] = (0, [])
+_jwks_retry_at = 0.0
+
+
+def google_signing_keys():
+    global _jwks_cache, _jwks_retry_at
+    now = monotonic()
+    until, cached = _jwks_cache
+    if now < until:
+        return cached
+    if now < _jwks_retry_at or not _jwks_lock.acquire(blocking=False):
+        raise jwt.PyJWKClientConnectionError("Google keys temporarily unavailable")
+    try:
+        # Only one request fetches remotely; concurrent requests do not wait.
+        until, cached = _jwks_cache
+        if monotonic() < until:
+            return cached
+        _jwks_retry_at = monotonic() + 30
+        try:
+            keys = jwks.get_signing_keys()
+        except jwt.PyJWTError:
+            raise jwt.PyJWKClientConnectionError(
+                "Google keys temporarily unavailable"
+            ) from None
+        _jwks_cache = (monotonic() + 300, keys)
+        return keys
+    finally:
+        _jwks_lock.release()
 
 
 class GoogleToken(BaseModel):
@@ -35,7 +68,7 @@ def verify_google_token(token: str, audience: str) -> tuple[str, str]:
             raise jwt.InvalidTokenError()
         # Unknown keys do not force a network refresh. Google rotates cached keys.
         key = next(
-            (key for key in jwks.get_signing_keys() if key.key_id == header["kid"]),
+            (key for key in google_signing_keys() if key.key_id == header["kid"]),
             None,
         )
         if key is None:
@@ -72,12 +105,7 @@ def identity(payload: GoogleToken) -> tuple[str, str]:
     return verify_google_token(payload.id_token.get_secret_value(), audience)
 
 
-@router.post("/link")
-def link(
-    payload: GoogleToken,
-    principal: Principal = Depends(current_principal),
-    db: Session = Depends(get_db),
-):
+def require_fresh_otp(principal: Principal) -> None:
     age = (
         datetime.now(UTC).timestamp() - principal.issued_at
         if principal.issued_at is not None
@@ -88,7 +116,16 @@ def link(
         or principal.method != "email_otp"
         or not 0 <= age <= 300
     ):
-        raise HTTPException(403, "Sign in again with email OTP before linking")
+        raise HTTPException(403, "Sign in again with email OTP to manage Google linking")
+
+
+@router.post("/link")
+def link(
+    payload: GoogleToken,
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+):
+    require_fresh_otp(principal)
     subject, email = identity(payload)
     user = db.scalar(
         select(User)
@@ -115,6 +152,26 @@ def link(
     return {"linked": True}
 
 
+@router.post("/unlink")
+def unlink(
+    principal: Principal = Depends(current_principal),
+    db: Session = Depends(get_db),
+):
+    require_fresh_otp(principal)
+    user = db.scalar(
+        select(User)
+        .where(User.id == principal.user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if user is None or not user.is_active or user.driver_suspended:
+        raise HTTPException(403, "Account unavailable")
+    user.google_subject = None
+    user.google_session_version += 1
+    db.commit()
+    return {"linked": False}
+
+
 @router.post("/login", response_model=TokenOut)
 def login(payload: GoogleLogin, db: Session = Depends(get_db)):
     subject, _ = identity(payload)
@@ -128,6 +185,12 @@ def login(payload: GoogleLogin, db: Session = Depends(get_db)):
     ):
         raise HTTPException(403, "Use email OTP to sign in and link Google first")
     return TokenOut(
-        access_token=issue_token(user.role, user.id, method="google"),
+        access_token=issue_token(
+            user.role,
+            user.id,
+            ttl_minutes=60,
+            method="google",
+            google_version=user.google_session_version,
+        ),
         user=user_out(user),
     )

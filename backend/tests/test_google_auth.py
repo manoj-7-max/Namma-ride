@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import issue_token
 from app.config import get_settings
+from app.google_request_limits import GoogleRequestLimits
 from app.main import app
 from app.models import User
 from app.routers import google_auth
@@ -103,8 +104,8 @@ def test_verifier_requires_signature_audience_issuer_expiry_and_verified_email(m
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setattr(
-        google_auth.jwks,
-        "get_signing_keys",
+        google_auth,
+        "google_signing_keys",
         lambda: [SimpleNamespace(key_id="test-key", key=private.public_key())],
     )
     now = datetime.now(UTC)
@@ -138,3 +139,72 @@ def test_verifier_requires_signature_audience_issuer_expiry_and_verified_email(m
         with pytest.raises(HTTPException) as exc:
             google_auth.verify_google_token(candidate, claims["aud"])
         assert exc.value.status_code == 401
+
+
+def test_google_sessions_are_revoked_without_changing_email_otp(account, monkeypatch):
+    payload = {**token, "role": "driver"}
+    link = "/api/v1/auth/google/link"
+    login = "/api/v1/auth/google/login"
+    unlink = "/api/v1/auth/google/unlink"
+    protected = "/api/v1/rides/mine"
+    otp = authorization(account, "email_otp")
+    assert client.post(link, json=token, headers=otp).status_code == 200
+
+    def headers_for_google():
+        result = client.post(login, json=payload)
+        assert result.status_code == 200
+        return {"Authorization": f"Bearer {result.json()['access_token']}"}
+
+    old = headers_for_google()
+    assert client.get(protected, headers=old).status_code == 200
+    assert client.post(unlink, headers=old).status_code == 403
+    settings = get_settings()
+    monkeypatch.setattr(settings, "google_server_client_id", "")
+    assert client.get(protected, headers=old).status_code == 401
+    assert client.get(protected, headers=otp).status_code == 200
+
+    monkeypatch.setattr(settings, "google_session_generation", "2")
+    monkeypatch.setattr(settings, "google_server_client_id", "configured-client")
+    assert client.get(protected, headers=old).status_code == 401
+    before_unlink = headers_for_google()
+    assert client.post(unlink, headers=otp).json() == {"linked": False}
+    assert client.get(protected, headers=before_unlink).status_code == 401
+    assert client.post(link, json=token, headers=otp).status_code == 200
+    assert client.get(protected, headers=before_unlink).status_code == 401
+    assert client.get(protected, headers=headers_for_google()).status_code == 200
+
+
+def test_google_key_lookup_short_circuits_concurrent_and_failed_refresh(monkeypatch):
+    calls = []
+
+    def unavailable():
+        calls.append(1)
+        raise jwt.PyJWKClientConnectionError("mock")
+
+    monkeypatch.setattr(google_auth.jwks, "get_signing_keys", unavailable)
+    monkeypatch.setattr(google_auth, "_jwks_cache", (0, []))
+    monkeypatch.setattr(google_auth, "_jwks_retry_at", 0)
+    with google_auth._jwks_lock:
+        with pytest.raises(jwt.PyJWKClientConnectionError):
+            google_auth.google_signing_keys()
+    assert not calls
+    for _ in range(2):
+        with pytest.raises(jwt.PyJWKClientConnectionError):
+            google_auth.google_signing_keys()
+    assert len(calls) == 1
+
+
+def test_google_exchange_body_and_rate_limits_before_verification():
+    dedicated = TestClient(app, client=("198.51.100.31", 50000))
+    oversized = dedicated.post(
+        "/api/v1/auth/google/login",
+        content=b"x" * (12 * 1024 + 1),
+    )
+    assert oversized.status_code == 413
+
+    limiter = GoogleRequestLimits(app)
+    for _ in range(24):
+        assert limiter.admit("test-source", 100)
+    assert not limiter.admit("test-source", 100)
+    assert limiter.admit("other-source", 100)
+    assert limiter.admit("test-source", 161)

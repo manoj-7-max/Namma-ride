@@ -35,6 +35,10 @@ class DriverApi {
     );
   }
 
+  Future<void> unlinkGoogle() async {
+    await _send('POST', '/api/v1/auth/google/unlink', auth: true);
+  }
+
   Future<Map<String, dynamic>> requestOtp(
     String phone,
     String name,
