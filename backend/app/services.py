@@ -9,18 +9,30 @@ from app.config import get_settings
 from app.models import DriverLocation, Ride, RideDispatch, RideEvent, User
 from app.schemas import DriverLocationOut, DriverOut, RideOut
 
-FARE_RULES = {
-    "auto": (5000, 1500, 7000),
-    "car": (8000, 2200, 12000),
-    # Bike taxi remains demo-only and must not be enabled for public operations.
-    "bike": (3000, 1000, 5000),
-}
-
 
 def fare_for(distance_tenths_km: int, vehicle_category: str = "auto") -> int:
-    base, per_km, minimum = FARE_RULES[vehicle_category]
-    calculated = base + (distance_tenths_km * per_km + 5) // 10
-    return max(minimum, calculated)
+    """Calculate a distance-only pilot estimate in integer paise."""
+    settings = get_settings()
+    rules = {
+        "auto": (
+            settings.fare_auto_base_paise,
+            settings.fare_auto_included_tenths_km,
+            settings.fare_auto_per_km_paise,
+        ),
+        "car": (
+            settings.fare_car_base_paise,
+            settings.fare_car_included_tenths_km,
+            settings.fare_car_per_km_paise,
+        ),
+        "bike": (
+            settings.fare_bike_base_paise,
+            settings.fare_bike_included_tenths_km,
+            settings.fare_bike_per_km_paise,
+        ),
+    }
+    base, included_tenths, per_km = rules[vehicle_category]
+    excess_tenths = max(0, distance_tenths_km - included_tenths)
+    return base + (excess_tenths * per_km + 5) // 10
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
