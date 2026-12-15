@@ -50,6 +50,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   final pickup = TextEditingController();
   final dropoff = TextEditingController();
   final distance = TextEditingController();
+  final pickupFocus = FocusNode();
+  final routePanel = GlobalKey();
   late final http.Client httpClient = widget.client ?? http.Client();
   CustomerApi? api;
   int? challengeId;
@@ -59,8 +61,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
-  LatLng? pickupPoint = const LatLng(12.508, 79.884);
-  LatLng? dropoffPoint = const LatLng(12.515, 79.89);
+  LatLng? pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
+  LatLng? dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
   Timer? polling;
   Timer? reconnectTimer;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
@@ -70,6 +72,7 @@ class _CustomerHomeState extends State<CustomerHome> {
   @override
   void dispose() {
     contactPhone.dispose();
+    pickupFocus.dispose();
     for (final controller in [
       server,
       phone,
@@ -102,6 +105,12 @@ class _CustomerHomeState extends State<CustomerHome> {
       lastEventId = 0;
       challengeId = null;
       rides = [];
+      pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
+      dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
+      pickup.clear();
+      dropoff.clear();
+      distance.clear();
+      vehicleCategory = 'auto';
 
       name.clear();
       phone.clear();
@@ -152,6 +161,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     );
     setState(() {
       challengeId = result['challenge_id'] as int;
+      otp.clear();
       message = useEmailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
@@ -245,6 +255,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (pickup.text.trim().length < 3 ||
         dropoff.text.trim().length < 3 ||
         km == null ||
+        !km.isFinite ||
         km <= 0 ||
         pickupPoint == null ||
         dropoffPoint == null) {
@@ -272,7 +283,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   Future<void> estimateFare() => run(() async {
     final km = double.tryParse(distance.text);
-    if (km == null || km <= 0) {
+    if (km == null || !km.isFinite || km <= 0) {
       setState(() => message = 'Enter a valid estimated distance.');
       return;
     }
@@ -332,19 +343,29 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
       ],
     ),
+    bottomNavigationBar: loggedIn
+        ? SafeArea(
+            minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+            child: FilledButton(
+              onPressed: busy ? null : book,
+              child: const Text('Request demo ride'),
+            ),
+          )
+        : null,
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(16),
         children: [
           if (useEmailSignIn && !loggedIn)
             Container(
-              padding: const EdgeInsets.only(top: 28, bottom: 22),
+              padding: const EdgeInsets.only(top: 12, bottom: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Sign in to ride',
-                    style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       letterSpacing: -1.4,
                     ),
@@ -364,9 +385,14 @@ class _CustomerHomeState extends State<CustomerHome> {
             Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 460),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: authForm(),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: authForm(),
+                    ),
+                  ),
                 ),
               ),
             )
@@ -375,7 +401,10 @@ class _CustomerHomeState extends State<CustomerHome> {
           else
             ...rideDashboard(),
           const SizedBox(height: 16),
-          Text(message, key: const Key('message')),
+          Semantics(
+            liveRegion: true,
+            child: Text(message, key: const Key('message')),
+          ),
           const SizedBox(height: 20),
           if (loggedIn || !useEmailSignIn)
             Text(
@@ -393,45 +422,60 @@ class _CustomerHomeState extends State<CustomerHome> {
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
-    const SizedBox(height: 10),
-    TextField(
-      controller: phone,
-      keyboardType: useEmailSignIn
-          ? TextInputType.emailAddress
-          : TextInputType.phone,
-      decoration: const InputDecoration(
-        labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-        prefixIcon: Icon(
-          useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
-        ),
-      ),
-    ),
-    const SizedBox(height: 10),
-    TextField(
-      controller: name,
-      decoration: const InputDecoration(
-        labelText: 'Name (required for registration)',
-      ),
-    ),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: busy ? null : requestOtp,
-      child: const Text(
-        useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-      ),
-    ),
-    if (useEmailSignIn && challengeId == null) ...[
-      const SizedBox(height: 8),
+    if (challengeId == null) ...[
+      const SizedBox(height: 10),
       TextField(
-        controller: contactPhone,
-        keyboardType: TextInputType.phone,
+        controller: phone,
+        keyboardType: useEmailSignIn
+            ? TextInputType.emailAddress
+            : TextInputType.phone,
         decoration: const InputDecoration(
-          labelText: 'Contact phone (required for new accounts)',
-          helperText: 'Your sign-in code goes to email.',
+          labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+          prefixIcon: Icon(
+            useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+          ),
         ),
       ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: name,
+        decoration: const InputDecoration(
+          labelText: 'Name (required for registration)',
+        ),
+      ),
+      const SizedBox(height: 10),
+      if (useEmailSignIn) ...[
+        const SizedBox(height: 8),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Contact phone (required for new accounts)',
+            helperText: 'Already registered? You can leave this blank.',
+          ),
+        ),
+      ],
+      const SizedBox(height: 12),
+      FilledButton(
+        onPressed: busy ? null : requestOtp,
+        child: const Text(
+          useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+        ),
+      ),
+      if (useEmailSignIn) ...[
+        const SizedBox(height: 12),
+        Tooltip(
+          message: 'Google sign-in is not configured yet. Use email instead.',
+          child: OutlinedButton.icon(
+            onPressed: null,
+            icon: const Icon(Icons.account_circle_outlined),
+            label: const Text('Continue with Google'),
+          ),
+        ),
+      ],
     ],
     if (challengeId != null) ...[
+      Text('Code requested for ${phone.text.trim()}'),
       const SizedBox(height: 10),
       TextField(
         controller: otp,
@@ -443,6 +487,25 @@ class _CustomerHomeState extends State<CustomerHome> {
         onPressed: busy ? null : verifyOtp,
         child: const Text('Verify and sign in'),
       ),
+      Wrap(
+        spacing: 8,
+        children: [
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    challengeId = null;
+                    otp.clear();
+                    message = 'Edit your details and request a fresh code.';
+                  }),
+            child: const Text('Edit details'),
+          ),
+          TextButton(
+            onPressed: busy ? null : requestOtp,
+            child: const Text('Request new code'),
+          ),
+        ],
+      ),
     ],
   ];
 
@@ -452,11 +515,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       style: Theme.of(context).textTheme.headlineSmall,
     ),
     const SizedBox(height: 4),
-    Text('Where to?', style: Theme.of(context).textTheme.headlineMedium),
-    const Text('Madurantakam and Cheyyur · planned service area'),
-    const SizedBox(height: 12),
-    const Text('Tap the map to select your pickup and drop-off.'),
-    const SizedBox(height: 8),
+    const SizedBox(height: 10),
     ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
@@ -470,9 +529,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                 pickupPoint = point;
                 dropoffPoint = null;
                 pickup.text = 'Selected pickup';
+                dropoff.clear();
+                fareEstimate = null;
               } else {
                 dropoffPoint = point;
                 dropoff.text = 'Selected drop-off';
+                fareEstimate = null;
               }
             }),
           ),
@@ -501,12 +563,26 @@ class _CustomerHomeState extends State<CustomerHome> {
         ),
       ),
     ),
+    const SizedBox(height: 10),
+    const Text('Tap the map for pickup, then drop-off.'),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(
+      onPressed: () {
+        final panel = routePanel.currentContext;
+        if (panel != null) Scrollable.ensureVisible(panel);
+        pickupFocus.requestFocus();
+      },
+      icon: const Icon(Icons.search),
+      label: const Text('Where to?'),
+    ),
     TextButton.icon(
       onPressed: busy ? null : useCurrentLocation,
       icon: const Icon(Icons.my_location),
       label: const Text('Use my location for pickup'),
     ),
     TextField(
+      key: routePanel,
+      focusNode: pickupFocus,
       controller: pickup,
       decoration: const InputDecoration(
         labelText: 'Pickup',
@@ -522,7 +598,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 20),
-    Text('Ride options', style: Theme.of(context).textTheme.titleLarge),
+    Text('2. Choose your ride', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 8),
     TextField(
       controller: distance,
@@ -534,34 +610,30 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 10),
-    DropdownButtonFormField<String>(
-      initialValue: vehicleCategory,
-      decoration: const InputDecoration(labelText: 'Vehicle category'),
-      items: const [
-        DropdownMenuItem(value: 'auto', child: Text('Auto')),
-        DropdownMenuItem(value: 'car', child: Text('Car')),
-        DropdownMenuItem(value: 'bike', child: Text('Bike · demo-only')),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        vehicleChip('auto', 'Auto', Icons.electric_rickshaw_outlined),
+        vehicleChip('car', 'Cab', Icons.local_taxi_outlined),
+        vehicleChip('bike', 'Bike · demo', Icons.two_wheeler_outlined),
       ],
-      onChanged: busy
-          ? null
-          : (value) => setState(() {
-              vehicleCategory = value ?? 'auto';
-              fareEstimate = null;
-            }),
     ),
-    TextButton(
+    OutlinedButton.icon(
       onPressed: busy ? null : estimateFare,
-      child: Text(
-        fareEstimate == null
-            ? 'Get server fare estimate'
-            : 'Estimated fare ₹$fareEstimate',
+      icon: const Icon(Icons.calculate_outlined),
+      label: Text(fareEstimate == null ? 'Get fare estimate' : 'Recalculate'),
+    ),
+    if (fareEstimate != null)
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.receipt_long_outlined),
+          title: Text('Estimated fare ₹$fareEstimate'),
+          subtitle: Text(
+            '${vehicleCategory.toUpperCase()} · ${distance.text.trim()} km · Demo only',
+          ),
+        ),
       ),
-    ),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: busy ? null : book,
-      child: const Text('Request demo ride'),
-    ),
     const SizedBox(height: 20),
     Text('Your rides', style: Theme.of(context).textTheme.titleLarge),
     if (rides.isEmpty) const Text('Your ride requests will appear here.'),
@@ -571,6 +643,21 @@ class _CustomerHomeState extends State<CustomerHome> {
     ),
     ...rides.map(rideCard),
   ];
+
+  Widget vehicleChip(String value, String label, IconData icon) => ChoiceChip(
+    avatar: Icon(icon),
+    label: Text(label),
+    selected: vehicleCategory == value,
+    onSelected: busy
+        ? null
+        : (selected) {
+            if (!selected) return;
+            setState(() {
+              vehicleCategory = value;
+              fareEstimate = null;
+            });
+          },
+  );
 
   Widget rideCard(Map<String, dynamic> ride) {
     final driver = ride['driver'] as Map<String, dynamic>?;

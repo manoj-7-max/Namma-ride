@@ -17,8 +17,10 @@ void main() {
   testWidgets('registers, verifies and books a demo ride', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    var requests = 0;
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/otp/request')) {
+        requests++;
         return http.Response(
           jsonEncode({'challenge_id': 7, 'expires_in_seconds': 300}),
           200,
@@ -66,7 +68,20 @@ void main() {
     await tester.tap(find.text('Request test OTP'));
     await tester.pumpAndSettle();
     expect(find.textContaining('private-test operator'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).at(3), '123456');
+    await tester.tap(find.text('Edit details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Six-digit OTP'), findsNothing);
+    await tester.tap(find.text('Request test OTP'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Request new code'));
+    await tester.pumpAndSettle();
+    expect(requests, 3);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Six-digit OTP'),
+      '123456',
+    );
+    expect(find.text('Edit details'), findsOneWidget);
+    expect(find.text('Request new code'), findsOneWidget);
     await tester.tap(find.text('Verify and sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Vanakkam, Anbu!'), findsOneWidget);
@@ -86,6 +101,7 @@ void main() {
       find.widgetWithText(TextField, 'Estimated distance (km)'),
       '3',
     );
+    await tester.ensureVisible(find.text('Request demo ride'));
     await tester.tap(find.text('Request demo ride'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Estimated fare ₹95'), findsOneWidget);
