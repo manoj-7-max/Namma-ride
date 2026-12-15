@@ -234,9 +234,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       contactPhone.clear();
       otp.clear();
       fareEstimate = null;
-      message = cleared
-          ? 'Signed out.'
-          : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
       restoreUnavailable = !cleared;
     });
   }
@@ -289,8 +287,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       if (!mounted) return;
       setState(() {
         showEmailProfile = true;
-        message =
-            'This server still needs your profile details before sending a code.';
+        message = 'This server still needs your profile details before sending a code.';
       });
     }
   }
