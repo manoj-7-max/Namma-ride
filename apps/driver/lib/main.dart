@@ -504,7 +504,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           keyboardType: widget.emailSignIn
               ? TextInputType.emailAddress
               : TextInputType.phone,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
             prefixIcon: Icon(
               widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
@@ -549,7 +549,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : requestOtp,
-          child: const Text(
+          child: Text(
             widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
