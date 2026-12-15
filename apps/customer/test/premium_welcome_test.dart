@@ -1,7 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:namma_ride_customer/premium_welcome.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../lib/premium_welcome.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('welcome keeps sign-in fields reachable above a keyboard', (
