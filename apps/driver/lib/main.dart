@@ -392,7 +392,10 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           else
             ...driverDashboard(),
           const SizedBox(height: 16),
-          Text(message, key: const Key('message')),
+          Semantics(
+            liveRegion: true,
+            child: Text(message, key: const Key('message')),
+          ),
           const SizedBox(height: 20),
           if (loggedIn || !useEmailSignIn)
             Text(
@@ -560,7 +563,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       subtitle: Text(
         '${ride['vehicle_category'] ?? 'auto'} · Demo estimate ₹${ride['estimated_fare_rupees']}',
       ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
       trailing: Wrap(
+        spacing: 4,
         children: [
           TextButton(
             onPressed: busy ? null : () => reject(ride['id'] as int),
