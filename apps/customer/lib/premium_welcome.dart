@@ -14,13 +14,13 @@ class PremiumWelcome extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF071C25),
+    backgroundColor: const Color(0xFF0A1022),
     body: DecoratedBox(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF071C25), Color(0xFF104B46)],
+          colors: [Color(0xFF0A1022), Color(0xFF242846)],
         ),
       ),
       child: SafeArea(
@@ -39,12 +39,12 @@ class PremiumWelcome extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFACF3C7),
+                            color: const Color(0xFFF0CE93),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: const Icon(
                             Icons.near_me_rounded,
-                            color: Color(0xFF082D29),
+                            color: Color(0xFF17182A),
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -76,9 +76,9 @@ class PremiumWelcome extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'MADURANTAKAM  /  PRIVATE PILOT',
+                      'RIDES MADE SIMPLE',
                       style: TextStyle(
-                        color: Color(0xFFACF3C7),
+                        color: Color(0xFFF0CE93),
                         fontWeight: FontWeight.w700,
                         letterSpacing: 2,
                         fontSize: 11,
@@ -88,17 +88,17 @@ class PremiumWelcome extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE7F2E8),
+                        color: const Color(0xFFF3F0EB),
                         borderRadius: BorderRadius.circular(26),
                       ),
                       child: Theme(
                         data: ThemeData(
                           colorScheme: ColorScheme.fromSeed(
-                            seedColor: const Color(0xFF006C54),
+                            seedColor: const Color(0xFF474572),
                           ),
                           inputDecorationTheme: InputDecorationThemeData(
                             filled: true,
-                            fillColor: const Color(0xFFD7E8DC),
+                            fillColor: const Color(0xFFE7E4EB),
                             border: OutlineInputBorder(
                               borderSide: BorderSide.none,
                               borderRadius: BorderRadius.circular(15),
@@ -111,7 +111,7 @@ class PremiumWelcome extends StatelessWidget {
                             Text(
                               isDriver ? 'Sign in to drive' : 'Sign in to ride',
                               style: const TextStyle(
-                                color: Color(0xFF102F29),
+                                color: Color(0xFF25233B),
                                 fontSize: 23,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -144,7 +144,7 @@ class _RouteArtwork extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final blocks = Paint()..color = const Color(0xFF205B56);
+    final blocks = Paint()..color = const Color(0xFF373C61);
     for (var i = 0; i < 8; i++) {
       final left = w * (.06 + i * .112);
       final top = h * (.20 + (i % 3) * .17);
@@ -160,17 +160,17 @@ class _RouteArtwork extends CustomPainter {
       ..moveTo(w * .08, h * .73)
       ..cubicTo(w * .35, h * .03, w * .39, h * .98, w * .58, h * .53)
       ..quadraticBezierTo(w * .72, h * .14, w * .92, h * .21);
-    final mint = Paint()..color = const Color(0xFFACF3C7);
+    final gold = Paint()..color = const Color(0xFFF0CE93);
     canvas.drawPath(
       route,
       Paint()
-        ..color = mint.color
+        ..color = gold.color
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeWidth = 3,
     );
-    canvas.drawCircle(Offset(w * .08, h * .73), 5, mint);
-    canvas.drawCircle(Offset(w * .92, h * .21), 9, mint);
+    canvas.drawCircle(Offset(w * .08, h * .73), 5, gold);
+    canvas.drawCircle(Offset(w * .92, h * .21), 9, gold);
     canvas.drawCircle(Offset(w * .92, h * .21), 4, blocks);
   }
 
