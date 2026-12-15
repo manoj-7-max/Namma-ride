@@ -1,10 +1,10 @@
+from conftest import engine
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.main import app
 from app.models import OTPChallenge, User
 from app.routers import auth
-from conftest import engine
 
 
 def test_returning_email_otp_and_session(monkeypatch):
