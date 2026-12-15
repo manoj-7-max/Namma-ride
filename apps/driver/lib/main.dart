@@ -597,29 +597,42 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     };
     final nextState = next[ride['status']];
     return Card(
-      child: ListTile(
-        title: Text('#${ride['id']} · ${ride['status']}'),
-        subtitle: Text(
-          '${ride['pickup']} → ${ride['dropoff']}\n${ride['vehicle_category'] ?? 'auto'} · ₹${ride['estimated_fare_rupees']}',
-        ),
-        trailing: Wrap(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            IconButton(
-              tooltip: 'Open navigation',
-              onPressed: () => navigate(ride),
-              icon: const Icon(Icons.navigation),
-            ),
-            if (nextState != null)
-              FilledButton(
-                onPressed: busy
-                    ? null
-                    : () => advance(ride['id'] as int, nextState),
-                child: Text(switch (nextState) {
-                  'arrived' => 'Arrived',
-                  'started' => 'Start trip',
-                  _ => 'Complete trip',
-                }),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.directions_car_outlined),
+              title: Text('${ride['pickup']} → ${ride['dropoff']}'),
+              subtitle: Text(
+                '#${ride['id']} · ${ride['status']} · ₹${ride['estimated_fare_rupees']} demo estimate',
               ),
+            ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: busy ? null : () => navigate(ride),
+                  icon: const Icon(Icons.navigation_outlined),
+                  label: const Text('Navigate'),
+                ),
+                if (nextState != null)
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => advance(ride['id'] as int, nextState),
+                    child: Text(switch (nextState) {
+                      'arrived' => 'Mark arrived',
+                      'started' => 'Start trip',
+                      _ => 'Complete trip',
+                    }),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
