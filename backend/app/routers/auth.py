@@ -30,6 +30,7 @@ def user_out(user: User) -> UserOut:
         vehicle_number=user.vehicle_number,
         is_active=user.is_active,
         driver_suspended=user.driver_suspended,
+        google_linked=user.google_subject is not None,
     )
 
 
@@ -140,7 +141,10 @@ def verify_email_code(payload: EmailOTPVerify, db: Session = Depends(get_db)):
     elif user.contact_phone is None and challenge.contact_phone:
         user.contact_phone = challenge.contact_phone
     db.commit()
-    return TokenOut(access_token=issue_token(user.role, user.id), user=user_out(user))
+    return TokenOut(
+        access_token=issue_token(user.role, user.id, method="email_otp"),
+        user=user_out(user),
+    )
 
 
 @router.post("/otp/request")

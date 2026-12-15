@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'google_identity.dart';
 
 void main() => runApp(const NammaRideCustomerApp());
 
@@ -61,6 +62,8 @@ class _CustomerHomeState extends State<CustomerHome> {
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
+  bool emailOtpSession = false;
+  bool googleLinked = false;
   LatLng? pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
   LatLng? dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
   Timer? polling;
@@ -100,6 +103,8 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (!mounted) return;
     setState(() {
       api = null;
+      emailOtpSession = false;
+      googleLinked = false;
       liveEvents = null;
       watchedRideId = null;
       lastEventId = 0;
@@ -178,9 +183,69 @@ class _CustomerHomeState extends State<CustomerHome> {
       phone: phone.text,
       otp: otp.text,
     );
+    await finishSignIn(result, emailOtp: useEmailSignIn);
+  });
+
+  Future<void> signInWithGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    api = CustomerApi(server.text, httpClient);
+    final result = await api!.googleLogin(idToken);
+    await finishSignIn(result, emailOtp: false);
+  });
+
+  Future<void> linkGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    await api!.linkGoogle(idToken);
+    if (!mounted) return;
     setState(() {
-      userName =
-          (result['user'] as Map<String, dynamic>)['display_name'] as String;
+      googleLinked = true;
+      message = 'Google linked. You can use it next time you sign in.';
+    });
+  });
+
+  Future<void> unlinkGoogle() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unlink Google?'),
+        content: const Text(
+          'This signs out other Google sessions. Email sign-in stays available.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep linked'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await run(() async {
+      await api!.unlinkGoogle();
+      if (!mounted) return;
+      setState(() {
+        googleLinked = false;
+        message = 'Google unlinked. Other Google sessions have ended.';
+      });
+    });
+  }
+
+  Future<void> finishSignIn(
+    Map<String, dynamic> result, {
+    required bool emailOtp,
+  }) async {
+    if (!mounted) return;
+    final user = result['user'] as Map<String, dynamic>;
+    setState(() {
+      emailOtpSession = emailOtp;
+      googleLinked = user['google_linked'] == true;
+      userName = user['display_name'] as String;
       message = 'Signed in. You can book a demo ride.';
     });
     await refresh();
@@ -194,7 +259,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         }
       }
     });
-  });
+  }
 
   Future<void> refresh() async {
     final result = await api!.rides();
@@ -465,9 +530,11 @@ class _CustomerHomeState extends State<CustomerHome> {
       if (useEmailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
-          message: 'Google sign-in is not configured yet. Use email instead.',
+          message: googleSignInAvailable
+              ? 'First use: sign in with email OTP, then link Google.'
+              : 'Google sign-in is not configured yet. Use email instead.',
           child: OutlinedButton.icon(
-            onPressed: null,
+            onPressed: busy || !googleSignInAvailable ? null : signInWithGoogle,
             icon: const Icon(Icons.account_circle_outlined),
             label: const Text('Continue with Google'),
           ),
@@ -510,6 +577,18 @@ class _CustomerHomeState extends State<CustomerHome> {
   ];
 
   List<Widget> rideDashboard() => [
+    if (emailOtpSession && googleLinked)
+      TextButton.icon(
+        onPressed: busy ? null : unlinkGoogle,
+        icon: const Icon(Icons.link_off),
+        label: const Text('Unlink Google account'),
+      ),
+    if (emailOtpSession && googleSignInAvailable && !googleLinked)
+      OutlinedButton.icon(
+        onPressed: busy ? null : linkGoogle,
+        icon: const Icon(Icons.link),
+        label: const Text('Link Google account'),
+      ),
     Text(
       'Vanakkam, $userName!',
       style: Theme.of(context).textTheme.headlineSmall,

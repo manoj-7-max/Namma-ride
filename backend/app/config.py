@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     pilot_otp_admin_api_key: SecretStr = Field(min_length=32)
     pilot_otp_encryption_key: SecretStr = Field(min_length=44, max_length=44)
     expose_test_otp: bool = False
+    google_server_client_id: str = ""
+    google_session_generation: str = "1"
     smtp_host: str = ""
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")

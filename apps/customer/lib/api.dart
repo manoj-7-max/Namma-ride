@@ -19,6 +19,29 @@ class CustomerApi {
 
   String get base => baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  Future<Map<String, dynamic>> googleLogin(String idToken) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/google/login',
+      body: {'id_token': idToken, 'role': 'customer'},
+    );
+    token = result['access_token'] as String;
+    return result as Map<String, dynamic>;
+  }
+
+  Future<void> linkGoogle(String idToken) async {
+    await _send(
+      'POST',
+      '/api/v1/auth/google/link',
+      authenticated: true,
+      body: {'id_token': idToken},
+    );
+  }
+
+  Future<void> unlinkGoogle() async {
+    await _send('POST', '/api/v1/auth/google/unlink', authenticated: true);
+  }
+
   Future<Map<String, dynamic>> requestOtp({
     required String phone,
     required String name,
