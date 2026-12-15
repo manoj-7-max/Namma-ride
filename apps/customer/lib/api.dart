@@ -42,21 +42,16 @@ class CustomerApi {
     required String phone,
     required String name,
     String? contactPhone,
-  }) async =>
-      (await _send(
-            'POST',
-            useEmailSignIn
-                ? '/api/v1/auth/email/request'
-                : '/api/v1/auth/otp/request',
-            body: {
-              useEmailSignIn ? 'email' : 'phone': phone,
-              if (useEmailSignIn && contactPhone != null)
-                'contact_phone': contactPhone,
-              'role': 'customer',
-              'display_name': name,
-            },
-          ))
-          as Map<String, dynamic>;
+  }) async => (await _send(
+    'POST',
+    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
+    body: {
+      useEmailSignIn ? 'email' : 'phone': phone,
+      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
+      'role': 'customer',
+      'display_name': name,
+    },
+  )) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> verifyOtp({
     required int challengeId,
@@ -85,63 +80,55 @@ class CustomerApi {
     required double dropoffLatitude,
     required double dropoffLongitude,
     required String vehicleCategory,
-  }) async =>
-      (await _send(
-            'POST',
-            '/api/v1/rides',
-            authenticated: true,
-            body: {
-              'pickup': pickup,
-              'dropoff': dropoff,
-              'estimated_distance_km': distance,
-              'pickup_latitude': pickupLatitude,
-              'pickup_longitude': pickupLongitude,
-              'dropoff_latitude': dropoffLatitude,
-              'dropoff_longitude': dropoffLongitude,
-              'vehicle_category': vehicleCategory,
-            },
-          ))
-          as Map<String, dynamic>;
+  }) async => (await _send(
+    'POST',
+    '/api/v1/rides',
+    authenticated: true,
+    body: {
+      'pickup': pickup,
+      'dropoff': dropoff,
+      'estimated_distance_km': distance,
+      'pickup_latitude': pickupLatitude,
+      'pickup_longitude': pickupLongitude,
+      'dropoff_latitude': dropoffLatitude,
+      'dropoff_longitude': dropoffLongitude,
+      'vehicle_category': vehicleCategory,
+    },
+  )) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> estimate({
     required double distance,
     required String vehicleCategory,
-  }) async =>
-      (await _send(
-            'POST',
-            '/api/v1/rides/estimate',
-            authenticated: true,
-            body: {
-              'estimated_distance_km': distance,
-              'vehicle_category': vehicleCategory,
-            },
-          ))
-          as Map<String, dynamic>;
+  }) async => (await _send(
+    'POST',
+    '/api/v1/rides/estimate',
+    authenticated: true,
+    body: {
+      'estimated_distance_km': distance,
+      'vehicle_category': vehicleCategory,
+    },
+  )) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> rate(int id, int rating) async =>
-      (await _send(
-            'PATCH',
-            '/api/v1/rides/$id/rating',
-            authenticated: true,
-            body: {'rating': rating},
-          ))
-          as Map<String, dynamic>;
+  Future<Map<String, dynamic>> rate(int id, int rating) async => (await _send(
+    'PATCH',
+    '/api/v1/rides/$id/rating',
+    authenticated: true,
+    body: {'rating': rating},
+  )) as Map<String, dynamic>;
 
   Future<List<Map<String, dynamic>>> rides() async =>
       (await _send('GET', '/api/v1/rides/mine', authenticated: true) as List)
           .cast<Map<String, dynamic>>();
 
-  Future<Map<String, dynamic>> cancel(int id) async =>
-      (await _send(
-            'PATCH',
-            '/api/v1/rides/$id/status',
-            authenticated: true,
-            body: {
-              'status': 'cancelled',
-              'cancellation_reason': 'Cancelled in Customer app',
-            },
-          ))
-          as Map<String, dynamic>;
+  Future<Map<String, dynamic>> cancel(int id) async => (await _send(
+    'PATCH',
+    '/api/v1/rides/$id/status',
+    authenticated: true,
+    body: {
+      'status': 'cancelled',
+      'cancellation_reason': 'Cancelled in Customer app',
+    },
+  )) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> rematch(int id) async =>
       (await _send('POST', '/api/v1/rides/$id/rematch', authenticated: true))
