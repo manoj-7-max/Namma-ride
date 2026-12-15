@@ -59,7 +59,9 @@ class _CustomerHomeState extends State<CustomerHome> {
   int? challengeId;
   String? userName;
   List<Map<String, dynamic>> rides = [];
-  String message = 'Register or sign in with your phone number.';
+  String message = useEmailSignIn
+      ? ''
+      : 'Register or sign in with your phone number.';
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
@@ -156,7 +158,13 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (error != null ||
         phone.text.trim().isEmpty ||
         name.text.trim().isEmpty) {
-      setState(() => message = error ?? 'Phone and name are required.');
+      setState(
+        () => message =
+            error ??
+            (useEmailSignIn
+                ? 'Email and name are required.'
+                : 'Phone and name are required.'),
+      );
       return;
     }
     api = CustomerApi(server.text, httpClient);

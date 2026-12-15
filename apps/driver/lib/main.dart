@@ -142,13 +142,15 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   Future<void> requestOtp() => run(() async {
     final uri = Uri.tryParse(server.text.trim());
-    if (uri == null ||
-        uri.host.isEmpty ||
-        phone.text.isEmpty ||
-        name.text.isEmpty ||
-        vehicle.text.isEmpty) {
+    if (uri == null || uri.host.isEmpty) {
+      setState(() => message = 'The API URL is not configured correctly.');
+      return;
+    }
+    if (phone.text.isEmpty || name.text.isEmpty || vehicle.text.isEmpty) {
       setState(
-        () => message = 'API URL, phone, name and vehicle number are required.',
+        () => message = useEmailSignIn
+            ? 'Email, name and vehicle number are required.'
+            : 'Phone, name and vehicle number are required.',
       );
       return;
     }
