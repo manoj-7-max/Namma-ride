@@ -33,16 +33,21 @@ class NammaRideDriverApp extends StatelessWidget {
 }
 
 class DriverHome extends StatefulWidget {
-  const DriverHome({super.key, this.client});
+  const DriverHome({
+    super.key,
+    this.client,
+    this.emailSignIn = useEmailSignIn,
+    this.serverBase = const String.fromEnvironment('API_BASE_URL'),
+  });
+  final bool emailSignIn;
+  final String serverBase;
   final http.Client? client;
   @override
   State<DriverHome> createState() => _DriverHomeState();
 }
 
 class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
-  final server = TextEditingController(
-    text: const String.fromEnvironment('API_BASE_URL'),
-  );
+  late final server = TextEditingController(text: widget.serverBase);
   final phone = TextEditingController();
   final contactPhone = TextEditingController();
   final name = TextEditingController();
@@ -150,20 +155,20 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     }
     if (phone.text.isEmpty || name.text.isEmpty || vehicle.text.isEmpty) {
       setState(
-        () => message = useEmailSignIn
+        () => message = widget.emailSignIn
             ? 'Email, name and vehicle number are required.'
             : 'Phone, name and vehicle number are required.',
       );
       return;
     }
-    if (useEmailSignIn) {
+    if (widget.emailSignIn) {
       final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
       if (digits.length < 10 || digits.length > 15) {
         setState(() => message = 'Enter a valid mobile number.');
         return;
       }
     }
-    api = DriverApi(server.text, httpClient);
+    api = DriverApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.requestOtp(
       phone.text,
       name.text,
@@ -175,7 +180,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     setState(() {
       challengeId = result['challenge_id'] as int;
       otp.clear();
-      message = useEmailSignIn
+      message = widget.emailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
     });
@@ -187,13 +192,13 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       return;
     }
     final result = await api!.verifyOtp(challengeId!, phone.text, otp.text);
-    await finishSignIn(result, emailOtp: useEmailSignIn);
+    await finishSignIn(result, emailOtp: widget.emailSignIn);
   });
 
   Future<void> signInWithGoogle() => run(() async {
     final idToken = await requestGoogleIdToken(server.text);
     if (idToken == null || !mounted) return;
-    api = DriverApi(server.text, httpClient);
+    api = DriverApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.googleLogin(idToken);
     await finishSignIn(result, emailOtp: false);
   });
@@ -410,7 +415,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (!loggedIn && useEmailSignIn) {
+    if (!loggedIn && widget.emailSignIn) {
       return PremiumWelcome(
         isDriver: true,
         fields: authForm(),
@@ -437,7 +442,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
-          if (!useEmailSignIn)
+          if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
@@ -448,7 +453,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             child: Text(message, key: const Key('message')),
           ),
           const SizedBox(height: 20),
-          if (loggedIn || !useEmailSignIn)
+          if (loggedIn || !widget.emailSignIn)
             Text(
               'No real payments or public ride operations.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -471,13 +476,13 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   }
 
   List<Widget> authForm() => [
-    if (!useEmailSignIn)
+    if (!widget.emailSignIn)
       TextField(
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
     if (challengeId == null) ...[
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 10),
         TextField(
           controller: contactPhone,
@@ -493,26 +498,26 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         const Text('We send your sign-in code to your email, not SMS.'),
       ],
       const SizedBox(height: 8),
-      if (!useEmailSignIn || showEmailStep)
+      if (!widget.emailSignIn || showEmailStep)
         TextField(
           controller: phone,
-          keyboardType: useEmailSignIn
+          keyboardType: widget.emailSignIn
               ? TextInputType.emailAddress
               : TextInputType.phone,
           decoration: const InputDecoration(
-            labelText: useEmailSignIn ? 'Email address' : 'Phone number',
+            labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
             prefixIcon: Icon(
-              useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+              widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
             ),
           ),
         ),
-      if (useEmailSignIn && !showEmailStep) ...[
+      if (widget.emailSignIn && !showEmailStep) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : continueFromMobile,
           child: const Text('Continue'),
         ),
-      ] else if (useEmailSignIn && !showEmailProfile) ...[
+      ] else if (widget.emailSignIn && !showEmailProfile) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy
@@ -545,11 +550,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         FilledButton(
           onPressed: busy ? null : requestOtp,
           child: const Text(
-            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+            widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
           message: googleSignInAvailable
