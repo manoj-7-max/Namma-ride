@@ -1,10 +1,24 @@
 import 'dart:convert';
 
 import 'package:namma_ride_customer/main.dart';
+import 'package:namma_ride_customer/session_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+
+class EmptyVault implements SessionVault {
+  const EmptyVault();
+
+  @override
+  Future<String?> read() async => null;
+
+  @override
+  Future<void> write(String value) async {}
+
+  @override
+  Future<void> clear() async {}
+}
 
 void main() {
   testWidgets('mobile first, then email, then an email-only OTP request', (
@@ -25,10 +39,12 @@ void main() {
         home: CustomerHome(
           client: client,
           emailSignIn: true,
+          sessionVault: const EmptyVault(),
           serverBase: 'https://example.invalid',
         ),
       ),
     );
+    await tester.pumpAndSettle();
     expect(find.text('Mobile number'), findsOneWidget);
     expect(find.text('Email address'), findsNothing);
     await tester.tap(find.text('Continue'));
@@ -42,11 +58,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email address'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(1), 'test@example.com');
-    await tester.ensureVisible(find.text('Continue with email'));
-    await tester.tap(find.text('Continue with email'));
+    await tester.ensureVisible(find.text('Create an account'));
+    await tester.tap(find.text('Create an account'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(2), 'Sample Person');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Email me a code'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Email me a code'));
     await tester.pumpAndSettle();
 

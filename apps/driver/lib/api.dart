@@ -5,8 +5,9 @@ import 'package:http/http.dart' as http;
 const useEmailSignIn = bool.fromEnvironment('EMAIL_SIGN_IN');
 
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
 }
 
 class DriverApi {
@@ -38,6 +39,20 @@ class DriverApi {
 
   Future<void> unlinkGoogle() async {
     await _send('POST', '/api/v1/auth/google/unlink', auth: true);
+  }
+
+  Future<Map<String, dynamic>> requestReturningCode(String email) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/email/sign-in/request',
+      body: {'email': email, 'role': 'driver'},
+    );
+    return result as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> readSession() async {
+    final result = await _send('GET', '/api/v1/auth/session', auth: true);
+    return result as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> requestOtp(
@@ -154,6 +169,7 @@ class DriverApi {
     } on FormatException {
       throw ApiException(
         'Unexpected server response (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -161,6 +177,7 @@ class DriverApi {
         decoded is Map
             ? decoded['detail']?.toString() ?? 'Request failed'
             : 'Request failed (${response.statusCode})',
+        statusCode: response.statusCode,
       );
     }
     return decoded;
