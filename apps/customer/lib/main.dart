@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -9,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'google_identity.dart';
 import 'premium_welcome.dart';
+import 'session_vault.dart';
 
 void main() => runApp(const NammaRideCustomerApp());
 
@@ -35,16 +37,23 @@ class NammaRideCustomerApp extends StatelessWidget {
 }
 
 class CustomerHome extends StatefulWidget {
-  const CustomerHome({super.key, this.client});
+  const CustomerHome({
+    super.key,
+    this.client,
+    this.sessionVault = const AndroidSessionVault(),
+    this.emailSignIn = useEmailSignIn,
+    this.serverBase = const String.fromEnvironment('API_BASE_URL'),
+  });
+  final SessionVault sessionVault;
+  final bool emailSignIn;
+  final String serverBase;
   final http.Client? client;
   @override
   State<CustomerHome> createState() => _CustomerHomeState();
 }
 
 class _CustomerHomeState extends State<CustomerHome> {
-  final server = TextEditingController(
-    text: const String.fromEnvironment('API_BASE_URL'),
-  );
+  late final server = TextEditingController(text: widget.serverBase);
   final phone = TextEditingController();
   final contactPhone = TextEditingController();
   final name = TextEditingController();
@@ -59,22 +68,36 @@ class _CustomerHomeState extends State<CustomerHome> {
   int? challengeId;
   String? userName;
   List<Map<String, dynamic>> rides = [];
-  String message = useEmailSignIn
+  late String message = widget.emailSignIn
       ? ''
       : 'Register or sign in with your phone number.';
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
+  bool showEmailStep = false;
   bool showEmailProfile = false;
+  bool signingUp = false;
+  bool restoringSession = false;
+  bool restoreUnavailable = false;
   bool emailOtpSession = false;
   bool googleLinked = false;
-  LatLng? pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
-  LatLng? dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
+  late LatLng? pickupPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.508, 79.884);
+  late LatLng? dropoffPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.515, 79.89);
   Timer? polling;
   Timer? reconnectTimer;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
   int? watchedRideId;
   int lastEventId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (supportsSecureSession) unawaited(restoreSession());
+  }
 
   @override
   void dispose() {
@@ -98,8 +121,90 @@ class _CustomerHomeState extends State<CustomerHome> {
     super.dispose();
   }
 
+  bool get supportsSecureSession =>
+      widget.emailSignIn && Uri.tryParse(widget.serverBase)?.scheme == 'https';
+
+  Future<void> restoreSession() async {
+    setState(() {
+      restoringSession = true;
+      restoreUnavailable = false;
+    });
+    try {
+      final raw = await widget.sessionVault.read();
+      if (raw == null || !mounted) return;
+      final stored = jsonDecode(raw) as Map<String, dynamic>;
+      final token = stored['token'] as String?;
+      final cachedUser = stored['user'] as Map<String, dynamic>?;
+      final candidate = CustomerApi(
+        widget.serverBase,
+        httpClient,
+        emailSignIn: true,
+      );
+      if (stored['server'] != candidate.base ||
+          token == null ||
+          token.isEmpty ||
+          cachedUser?['role'] != 'customer') {
+        await widget.sessionVault.clear();
+        return;
+      }
+      candidate.token = token;
+      Map<String, dynamic> user;
+      try {
+        user = await candidate.readSession();
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+        // Older servers validate the same signed session on the rides endpoint.
+        await candidate.rides();
+        user = cachedUser!;
+      }
+      if (user['role'] != 'customer' ||
+          user['is_active'] == false ||
+          user['driver_suspended'] == true) {
+        await widget.sessionVault.clear();
+        return;
+      }
+      if (!mounted) return;
+      api = candidate;
+      await finishSignIn({'user': user}, emailOtp: false, persist: false);
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await clearStoredSession();
+        if (mounted) {
+          setState(() {
+            api = null;
+            message = 'Your session ended. Sign in again.';
+          });
+        }
+      } else if (mounted && !loggedIn) {
+        setState(() => restoreUnavailable = true);
+      }
+    } on FormatException {
+      await clearStoredSession();
+    } on TypeError {
+      await clearStoredSession();
+    } catch (_) {
+      if (mounted && !loggedIn) {
+        // Unsupported platform or temporary offline: never show a fake session.
+        setState(() => restoreUnavailable = true);
+      }
+    } finally {
+      if (mounted) setState(() => restoringSession = false);
+    }
+  }
+
+  Future<bool> clearStoredSession() async {
+    if (!supportsSecureSession) return true;
+    try {
+      await widget.sessionVault.clear();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get loggedIn => api?.token != null;
   Future<void> signOut() async {
+    final cleared = await clearStoredSession();
     polling?.cancel();
     if (!mounted) return;
     reconnectTimer?.cancel();
@@ -107,7 +212,9 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (!mounted) return;
     setState(() {
       api = null;
+      showEmailStep = false;
       showEmailProfile = false;
+      signingUp = false;
       emailOtpSession = false;
       googleLinked = false;
       liveEvents = null;
@@ -115,8 +222,8 @@ class _CustomerHomeState extends State<CustomerHome> {
       lastEventId = 0;
       challengeId = null;
       rides = [];
-      pickupPoint = useEmailSignIn ? null : const LatLng(12.508, 79.884);
-      dropoffPoint = useEmailSignIn ? null : const LatLng(12.515, 79.89);
+      pickupPoint = widget.emailSignIn ? null : const LatLng(12.508, 79.884);
+      dropoffPoint = widget.emailSignIn ? null : const LatLng(12.515, 79.89);
       pickup.clear();
       dropoff.clear();
       distance.clear();
@@ -127,7 +234,8 @@ class _CustomerHomeState extends State<CustomerHome> {
       contactPhone.clear();
       otp.clear();
       fareEstimate = null;
-      message = 'Signed out.';
+      message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      restoreUnavailable = !cleared;
     });
   }
 
@@ -145,11 +253,42 @@ class _CustomerHomeState extends State<CustomerHome> {
     try {
       await action();
     } on ApiException catch (error) {
-      setState(() => message = error.message);
+      if (error.statusCode == 401 && loggedIn) await signOut();
+      if (mounted) setState(() => message = error.message);
     } catch (_) {
       setState(() => message = 'Cannot reach the private test server.');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> requestReturningOtp() => run(sendReturningOtp);
+
+  Future<void> sendReturningOtp() async {
+    if (phone.text.trim().isEmpty) {
+      setState(() => message = 'Enter your email to continue.');
+      return;
+    }
+    if (!supportsSecureSession) {
+      setState(() => message = 'A secure sign-in server is required.');
+      return;
+    }
+    api = CustomerApi(server.text, httpClient, emailSignIn: true);
+    try {
+      final result = await api!.requestReturningCode(phone.text.trim());
+      if (!mounted) return;
+      setState(() {
+        challengeId = result['challenge_id'] as int;
+        otp.clear();
+        message = 'Check your email for the sign-in code.';
+      });
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+      if (!mounted) return;
+      setState(() {
+        showEmailProfile = true;
+        message = 'This server still needs your profile details before sending a code.';
+      });
     }
   }
 
@@ -161,13 +300,20 @@ class _CustomerHomeState extends State<CustomerHome> {
       setState(
         () => message =
             error ??
-            (useEmailSignIn
+            (widget.emailSignIn
                 ? 'Email and name are required.'
                 : 'Phone and name are required.'),
       );
       return;
     }
-    api = CustomerApi(server.text, httpClient);
+    if (widget.emailSignIn) {
+      final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 10 || digits.length > 15) {
+        setState(() => message = 'Enter a valid mobile number.');
+        return;
+      }
+    }
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.requestOtp(
       phone: phone.text,
       name: name.text,
@@ -178,7 +324,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     setState(() {
       challengeId = result['challenge_id'] as int;
       otp.clear();
-      message = useEmailSignIn
+      message = widget.emailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
     });
@@ -189,18 +335,34 @@ class _CustomerHomeState extends State<CustomerHome> {
       setState(() => message = 'Enter the six-digit OTP.');
       return;
     }
-    final result = await api!.verifyOtp(
-      challengeId: challengeId!,
-      phone: phone.text,
-      otp: otp.text,
-    );
-    await finishSignIn(result, emailOtp: useEmailSignIn);
+    try {
+      final result = await api!.verifyOtp(
+        challengeId: challengeId!,
+        phone: phone.text,
+        otp: otp.text,
+      );
+      await finishSignIn(result, emailOtp: widget.emailSignIn);
+    } on ApiException catch (error) {
+      if (!widget.emailSignIn ||
+          error.statusCode != 422 ||
+          error.message != 'Create an account to continue') {
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() {
+        challengeId = null;
+        signingUp = true;
+        showEmailProfile = true;
+        otp.clear();
+        message = 'Create an account to continue. Then request a fresh code.';
+      });
+    }
   });
 
   Future<void> signInWithGoogle() => run(() async {
     final idToken = await requestGoogleIdToken(server.text);
     if (idToken == null || !mounted) return;
-    api = CustomerApi(server.text, httpClient);
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.googleLogin(idToken);
     await finishSignIn(result, emailOtp: false);
   });
@@ -250,9 +412,21 @@ class _CustomerHomeState extends State<CustomerHome> {
   Future<void> finishSignIn(
     Map<String, dynamic> result, {
     required bool emailOtp,
+    bool persist = true,
   }) async {
     if (!mounted) return;
     final user = result['user'] as Map<String, dynamic>;
+    bool storageIssue = false;
+    if (persist && supportsSecureSession && user['role'] == 'customer') {
+      try {
+        await widget.sessionVault.write(
+          jsonEncode({'server': api!.base, 'token': api!.token, 'user': user}),
+        );
+      } catch (_) {
+        storageIssue = true;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       emailOtpSession = emailOtp;
       googleLinked = user['google_linked'] == true;
@@ -260,6 +434,12 @@ class _CustomerHomeState extends State<CustomerHome> {
       message = 'Signed in. You can book a demo ride.';
     });
     await refresh();
+    if (storageIssue && mounted) {
+      setState(
+        () => message = 'Signed in. This device could not save the session.',
+      );
+    }
+    polling?.cancel();
     polling = Timer.periodic(const Duration(seconds: 8), (_) async {
       if (!mounted || busy) return;
       try {
@@ -408,10 +588,30 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   @override
   Widget build(BuildContext context) {
-    if (!loggedIn && useEmailSignIn) {
+    if (restoringSession) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (!loggedIn && widget.emailSignIn) {
       return PremiumWelcome(
         isDriver: false,
-        fields: authForm(),
+        fields: restoreUnavailable
+            ? [
+                const Text(
+                  'Could not verify your saved session. Check your connection.',
+                ),
+                FilledButton(
+                  onPressed: restoreSession,
+                  child: const Text('Retry saved session'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final cleared = await clearStoredSession();
+                    if (mounted) setState(() => restoreUnavailable = !cleared);
+                  },
+                  child: const Text('Forget session and sign in'),
+                ),
+              ]
+            : authForm(),
         message: message,
       );
     }
@@ -444,7 +644,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
-          if (!useEmailSignIn)
+          if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
@@ -455,7 +655,7 @@ class _CustomerHomeState extends State<CustomerHome> {
             child: Text(message, key: const Key('message')),
           ),
           const SizedBox(height: 20),
-          if (loggedIn || !useEmailSignIn)
+          if (loggedIn || !widget.emailSignIn)
             Text(
               'No real payments or public ride operations.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -465,42 +665,75 @@ class _CustomerHomeState extends State<CustomerHome> {
     ),
   );
 
+  void continueFromMobile() {
+    final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 10 || digits.length > 15) {
+      setState(() => message = 'Enter a valid mobile number to continue.');
+      return;
+    }
+    setState(() {
+      showEmailStep = true;
+      message = '';
+    });
+  }
+
   List<Widget> authForm() => [
-    if (!useEmailSignIn)
+    if (!widget.emailSignIn)
       TextField(
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
     if (challengeId == null) ...[
-      const SizedBox(height: 10),
-      TextField(
-        controller: phone,
-        keyboardType: useEmailSignIn
-            ? TextInputType.emailAddress
-            : TextInputType.phone,
-        decoration: const InputDecoration(
-          labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-          prefixIcon: Icon(
-            useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+      if (widget.emailSignIn) ...[
+        const SizedBox(height: 10),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          enabled: !busy,
+          decoration: const InputDecoration(
+            labelText: 'Mobile number',
+            prefixIcon: Icon(Icons.phone_android_rounded),
           ),
         ),
-      ),
-      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 8),
+        const Text('We send your sign-in code to your email, not SMS.'),
+      ],
+      const SizedBox(height: 10),
+      if (!widget.emailSignIn || showEmailStep)
+        TextField(
+          controller: phone,
+          keyboardType: widget.emailSignIn
+              ? TextInputType.emailAddress
+              : TextInputType.phone,
+          decoration: InputDecoration(
+            labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
+            prefixIcon: Icon(
+              widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+            ),
+          ),
+        ),
+      if (widget.emailSignIn && !showEmailStep) ...[
         const SizedBox(height: 12),
         FilledButton(
+          onPressed: busy ? null : continueFromMobile,
+          child: const Text('Continue'),
+        ),
+      ] else if (widget.emailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestReturningOtp,
+          child: const Text('Email me a sign-in code'),
+        ),
+        TextButton(
           onPressed: busy
               ? null
-              : () {
-                  if (phone.text.trim().isEmpty) {
-                    setState(() => message = 'Enter your email to continue.');
-                    return;
-                  }
-                  setState(() {
-                    showEmailProfile = true;
-                    message = '';
-                  });
-                },
-          child: const Text('Continue'),
+              : () => setState(() {
+                  signingUp = true;
+                  showEmailProfile = true;
+                  message = 'Enter your details to create an account.';
+                }),
+          child: const Text('Create an account'),
         ),
       ] else ...[
         const SizedBox(height: 10),
@@ -511,26 +744,26 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
         ),
         const SizedBox(height: 10),
-        if (useEmailSignIn) ...[
-          const SizedBox(height: 8),
-          TextField(
-            controller: contactPhone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Contact phone (required for new accounts)',
-              helperText: 'Already registered? You can leave this blank.',
-            ),
+        if (widget.emailSignIn && signingUp)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    signingUp = false;
+                    showEmailProfile = false;
+                    message = '';
+                  }),
+            child: const Text('Back to sign in'),
           ),
-        ],
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : requestOtp,
-          child: const Text(
-            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+          child: Text(
+            widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
           message: googleSignInAvailable
@@ -571,7 +804,11 @@ class _CustomerHomeState extends State<CustomerHome> {
             child: const Text('Edit details'),
           ),
           TextButton(
-            onPressed: busy ? null : requestOtp,
+            onPressed: busy
+                ? null
+                : widget.emailSignIn && !showEmailProfile
+                ? requestReturningOtp
+                : requestOtp,
             child: const Text('Request new code'),
           ),
         ],

@@ -1,11 +1,14 @@
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import Principal, require_role, utc_now
+from app.config import get_settings
 from app.database import get_db
-from app.models import Ride, RideDispatch, RideRejection
+from app.models import DriverLocation, Ride, RideDispatch, RideRejection
 from app.schemas import (
     FareEstimateOut,
     FareEstimateRequest,
@@ -14,6 +17,7 @@ from app.schemas import (
     RideRatingUpdate,
     RideStatusUpdate,
 )
+from app.service_area import point_allowed, ride_allowed
 from app.services import (
     add_event,
     expire_and_retry,
@@ -23,6 +27,33 @@ from app.services import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["rides"])
+
+
+def in_pilot_area(ride: Ride | RideCreate) -> bool:
+    return ride_allowed(
+        get_settings().pilot_service_area,
+        ride.pickup_latitude,
+        ride.pickup_longitude,
+        ride.dropoff_latitude,
+        ride.dropoff_longitude,
+    )
+
+
+def driver_in_pilot_area(db: Session, driver_id: int) -> bool:
+    settings = get_settings()
+    if not settings.pilot_service_area:
+        return True
+    location = db.get(DriverLocation, driver_id)
+    return bool(
+        location
+        and location.available
+        and location.captured_at
+        >= utc_now() - timedelta(seconds=settings.location_max_age_seconds)
+        and location.accuracy_m <= settings.location_max_accuracy_m
+        and point_allowed(
+            settings.pilot_service_area, location.latitude, location.longitude
+        )
+    )
 
 
 @router.post("/rides/estimate", response_model=FareEstimateOut)
@@ -54,6 +85,10 @@ def create_ride(
     principal: Principal = Depends(require_role("customer")),
     db: Session = Depends(get_db),
 ):
+    if not in_pilot_area(payload):
+        raise HTTPException(
+            422, "Pickup and drop-off must be inside the pilot service area"
+        )
     active_ride = db.scalar(
         select(Ride.id).where(
             Ride.customer_id == principal.user.id,
@@ -165,6 +200,8 @@ def rematch_ride(
     ride = db.scalar(select(Ride).where(Ride.id == ride_id).with_for_update())
     if not ride or ride.customer_id != principal.user.id:
         raise HTTPException(404, "Ride not found")
+    if not in_pilot_area(ride):
+        raise HTTPException(422, "Ride is outside the pilot service area")
     if ride.status != "no_driver_available":
         raise HTTPException(409, "Ride is not waiting for rematch")
     offer_next_driver(db, ride)
@@ -177,6 +214,8 @@ def rematch_ride(
 def ride_requests(
     principal: Principal = Depends(approved_driver), db: Session = Depends(get_db)
 ):
+    if not driver_in_pilot_area(db, principal.user.id):
+        return []
     for ride in db.scalars(select(Ride).where(Ride.status == "matching")).all():
         expire_and_retry(db, ride)
     db.commit()
@@ -198,7 +237,7 @@ def ride_requests(
         RideDispatch.expires_at > utc_now(),
     )
     offered = db.scalars(select(Ride).where(Ride.id.in_(offered_ids))).all()
-    return [ride_out(ride) for ride in [*offered, *rides]]
+    return [ride_out(ride) for ride in [*offered, *rides] if in_pilot_area(ride)]
 
 
 @router.post("/driver/requests/{ride_id}/accept", response_model=RideOut)
@@ -218,6 +257,10 @@ def accept_ride(
         }
     ):
         raise HTTPException(409, "Ride is no longer available")
+    if not in_pilot_area(ride) or not driver_in_pilot_area(db, principal.user.id):
+        raise HTTPException(
+            409, "Ride or driver is outside the active pilot service area"
+        )
     dispatch = db.scalar(
         select(RideDispatch)
         .where(

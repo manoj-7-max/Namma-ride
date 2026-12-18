@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 RideStatus = Literal[
     "requested", "accepted", "arrived", "started", "completed", "cancelled"
@@ -94,21 +94,19 @@ class RideCreate(BaseModel):
     dropoff_latitude: float | None = Field(default=None, ge=-90, le=90)
     dropoff_longitude: float | None = Field(default=None, ge=-180, le=180)
 
-    @field_validator("dropoff_longitude")
-    @classmethod
-    def coordinate_pairs(cls, value: float | None, info):
-        fields = info.data
+    @model_validator(mode="after")
+    def coordinate_pairs(self):
         values = [
-            fields.get("pickup_latitude"),
-            fields.get("pickup_longitude"),
-            fields.get("dropoff_latitude"),
-            value,
+            self.pickup_latitude,
+            self.pickup_longitude,
+            self.dropoff_latitude,
+            self.dropoff_longitude,
         ]
         if any(item is not None for item in values) and any(
             item is None for item in values
         ):
             raise ValueError("All pickup and drop-off coordinates are required")
-        return value
+        return self
 
 
 class DriverLocationUpdate(BaseModel):

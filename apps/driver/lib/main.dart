@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'google_identity.dart';
 import 'premium_welcome.dart';
+import 'session_vault.dart';
 
 void main() => runApp(const NammaRideDriverApp());
 
@@ -33,16 +35,23 @@ class NammaRideDriverApp extends StatelessWidget {
 }
 
 class DriverHome extends StatefulWidget {
-  const DriverHome({super.key, this.client});
+  const DriverHome({
+    super.key,
+    this.client,
+    this.sessionVault = const AndroidSessionVault(),
+    this.emailSignIn = useEmailSignIn,
+    this.serverBase = const String.fromEnvironment('API_BASE_URL'),
+  });
+  final SessionVault sessionVault;
+  final bool emailSignIn;
+  final String serverBase;
   final http.Client? client;
   @override
   State<DriverHome> createState() => _DriverHomeState();
 }
 
 class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
-  final server = TextEditingController(
-    text: const String.fromEnvironment('API_BASE_URL'),
-  );
+  late final server = TextEditingController(text: widget.serverBase);
   final phone = TextEditingController();
   final contactPhone = TextEditingController();
   final name = TextEditingController();
@@ -53,7 +62,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   int? challengeId;
   bool approved = false;
   bool busy = false;
+  bool showEmailStep = false;
   bool showEmailProfile = false;
+  bool signingUp = false;
+  bool restoringSession = false;
+  bool restoreUnavailable = false;
   bool emailOtpSession = false;
   bool googleLinked = false;
   String? driverName;
@@ -61,6 +74,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   List<Map<String, dynamic>> requests = [];
   List<Map<String, dynamic>> rides = [];
   bool online = false;
+  bool serverAvailable = false;
   Timer? locationTimer;
   DateTime? lastLocationAt;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
@@ -72,6 +86,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (supportsSecureSession) unawaited(restoreSession());
   }
 
   @override
@@ -97,8 +112,90 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool get supportsSecureSession =>
+      widget.emailSignIn && Uri.tryParse(widget.serverBase)?.scheme == 'https';
+
+  Future<void> restoreSession() async {
+    setState(() {
+      restoringSession = true;
+      restoreUnavailable = false;
+    });
+    try {
+      final raw = await widget.sessionVault.read();
+      if (raw == null || !mounted) return;
+      final stored = jsonDecode(raw) as Map<String, dynamic>;
+      final token = stored['token'] as String?;
+      final cachedUser = stored['user'] as Map<String, dynamic>?;
+      final candidate = DriverApi(
+        widget.serverBase,
+        httpClient,
+        emailSignIn: true,
+      );
+      if (stored['server'] != candidate.base ||
+          token == null ||
+          token.isEmpty ||
+          cachedUser?['role'] != 'driver') {
+        await widget.sessionVault.clear();
+        return;
+      }
+      candidate.token = token;
+      Map<String, dynamic> user;
+      try {
+        user = await candidate.readSession();
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+        // Older servers validate the same signed session on the rides endpoint.
+        await candidate.rides();
+        user = cachedUser!;
+      }
+      if (user['role'] != 'driver' ||
+          user['is_active'] == false ||
+          user['driver_suspended'] == true) {
+        await widget.sessionVault.clear();
+        return;
+      }
+      if (!mounted) return;
+      api = candidate;
+      await finishSignIn({'user': user}, emailOtp: false, persist: false);
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await clearStoredSession();
+        if (mounted) {
+          setState(() {
+            api = null;
+            message = 'Your session ended. Sign in again.';
+          });
+        }
+      } else if (mounted && !loggedIn) {
+        setState(() => restoreUnavailable = true);
+      }
+    } on FormatException {
+      await clearStoredSession();
+    } on TypeError {
+      await clearStoredSession();
+    } catch (_) {
+      if (mounted && !loggedIn) {
+        // Unsupported platform or temporary offline: never show a fake session.
+        setState(() => restoreUnavailable = true);
+      }
+    } finally {
+      if (mounted) setState(() => restoringSession = false);
+    }
+  }
+
+  Future<bool> clearStoredSession() async {
+    if (!supportsSecureSession) return true;
+    try {
+      await widget.sessionVault.clear();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get loggedIn => api?.token != null;
   Future<void> signOut() async {
+    final cleared = await clearStoredSession();
     if (online) await setOnline(false);
     if (!mounted) return;
     reconnectTimer?.cancel();
@@ -106,7 +203,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       api = null;
+      showEmailStep = false;
       showEmailProfile = false;
+      signingUp = false;
       emailOtpSession = false;
       googleLinked = false;
       liveEvents = null;
@@ -117,13 +216,15 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       requests = [];
       approved = false;
       online = false;
+      serverAvailable = false;
       lastLocationAt = null;
       name.clear();
       phone.clear();
       contactPhone.clear();
       otp.clear();
       vehicle.clear();
-      message = 'Signed out.';
+      message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      restoreUnavailable = !cleared;
     });
   }
 
@@ -132,11 +233,42 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     try {
       await action();
     } on ApiException catch (error) {
-      setState(() => message = error.message);
+      if (error.statusCode == 401 && loggedIn) await signOut();
+      if (mounted) setState(() => message = error.message);
     } catch (_) {
       setState(() => message = 'Cannot reach the private test server.');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> requestReturningOtp() => run(sendReturningOtp);
+
+  Future<void> sendReturningOtp() async {
+    if (phone.text.trim().isEmpty) {
+      setState(() => message = 'Enter your email to continue.');
+      return;
+    }
+    if (!supportsSecureSession) {
+      setState(() => message = 'A secure sign-in server is required.');
+      return;
+    }
+    api = DriverApi(server.text, httpClient, emailSignIn: true);
+    try {
+      final result = await api!.requestReturningCode(phone.text.trim());
+      if (!mounted) return;
+      setState(() {
+        challengeId = result['challenge_id'] as int;
+        otp.clear();
+        message = 'Check your email for the sign-in code.';
+      });
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+      if (!mounted) return;
+      setState(() {
+        showEmailProfile = true;
+        message = 'This server still needs your profile details before sending a code.';
+      });
     }
   }
 
@@ -148,13 +280,20 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     }
     if (phone.text.isEmpty || name.text.isEmpty || vehicle.text.isEmpty) {
       setState(
-        () => message = useEmailSignIn
+        () => message = widget.emailSignIn
             ? 'Email, name and vehicle number are required.'
             : 'Phone, name and vehicle number are required.',
       );
       return;
     }
-    api = DriverApi(server.text, httpClient);
+    if (widget.emailSignIn) {
+      final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 10 || digits.length > 15) {
+        setState(() => message = 'Enter a valid mobile number.');
+        return;
+      }
+    }
+    api = DriverApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.requestOtp(
       phone.text,
       name.text,
@@ -166,7 +305,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     setState(() {
       challengeId = result['challenge_id'] as int;
       otp.clear();
-      message = useEmailSignIn
+      message = widget.emailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
     });
@@ -177,14 +316,30 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       setState(() => message = 'Enter the six-digit OTP.');
       return;
     }
-    final result = await api!.verifyOtp(challengeId!, phone.text, otp.text);
-    await finishSignIn(result, emailOtp: useEmailSignIn);
+    try {
+      final result = await api!.verifyOtp(challengeId!, phone.text, otp.text);
+      await finishSignIn(result, emailOtp: widget.emailSignIn);
+    } on ApiException catch (error) {
+      if (!widget.emailSignIn ||
+          error.statusCode != 422 ||
+          error.message != 'Create an account to continue') {
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() {
+        challengeId = null;
+        signingUp = true;
+        showEmailProfile = true;
+        otp.clear();
+        message = 'Create an account to continue. Then request a fresh code.';
+      });
+    }
   });
 
   Future<void> signInWithGoogle() => run(() async {
     final idToken = await requestGoogleIdToken(server.text);
     if (idToken == null || !mounted) return;
-    api = DriverApi(server.text, httpClient);
+    api = DriverApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.googleLogin(idToken);
     await finishSignIn(result, emailOtp: false);
   });
@@ -234,9 +389,21 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   Future<void> finishSignIn(
     Map<String, dynamic> result, {
     required bool emailOtp,
+    bool persist = true,
   }) async {
     if (!mounted) return;
     final user = result['user'] as Map<String, dynamic>;
+    bool storageIssue = false;
+    if (persist && supportsSecureSession && user['role'] == 'driver') {
+      try {
+        await widget.sessionVault.write(
+          jsonEncode({'server': api!.base, 'token': api!.token, 'user': user}),
+        );
+      } catch (_) {
+        storageIssue = true;
+      }
+    }
+    if (!mounted) return;
     setState(() {
       emailOtpSession = emailOtp;
       googleLinked = user['google_linked'] == true;
@@ -247,6 +414,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           : 'Signed in. Waiting for admin approval.';
     });
     if (approved) await refresh();
+    if (storageIssue && mounted) {
+      setState(
+        () => message = 'Signed in. This device could not save the session.',
+      );
+    }
   }
 
   Future<void> refresh() async {
@@ -294,6 +466,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       if (lastLocationAt != null) await sendLocation(false);
       setState(() {
         online = false;
+        serverAvailable = false;
         message = 'Offline · location sharing stopped.';
       });
       return;
@@ -321,7 +494,10 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         await refresh();
       } catch (_) {
         if (mounted) {
-          setState(() => message = 'Offline · retrying location sync…');
+          setState(() {
+            serverAvailable = false;
+            message = 'Availability not confirmed · retrying location sync…';
+          });
         }
       }
     });
@@ -334,13 +510,19 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         timeLimit: Duration(seconds: 10),
       ),
     );
-    await api!.updateLocation(
+    final result = await api!.updateLocation(
       latitude: position.latitude,
       longitude: position.longitude,
       accuracy: position.accuracy,
       available: available,
     );
-    if (mounted) setState(() => lastLocationAt = DateTime.now());
+    if (mounted) {
+      setState(() {
+        lastLocationAt = DateTime.now();
+        serverAvailable = available && result['available'] == true;
+        if (available && !serverAvailable) requests = [];
+      });
+    }
   }
 
   void startLiveUpdates(List<Map<String, dynamic>> assigned) {
@@ -401,10 +583,30 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (!loggedIn && useEmailSignIn) {
+    if (restoringSession) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (!loggedIn && widget.emailSignIn) {
       return PremiumWelcome(
         isDriver: true,
-        fields: authForm(),
+        fields: restoreUnavailable
+            ? [
+                const Text(
+                  'Could not verify your saved session. Check your connection.',
+                ),
+                FilledButton(
+                  onPressed: restoreSession,
+                  child: const Text('Retry saved session'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final cleared = await clearStoredSession();
+                    if (mounted) setState(() => restoreUnavailable = !cleared);
+                  },
+                  child: const Text('Forget session and sign in'),
+                ),
+              ]
+            : authForm(),
         message: message,
       );
     }
@@ -428,7 +630,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.all(16),
         children: [
-          if (!useEmailSignIn)
+          if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
           const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
           const SizedBox(height: 16),
@@ -439,7 +641,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             child: Text(message, key: const Key('message')),
           ),
           const SizedBox(height: 20),
-          if (loggedIn || !useEmailSignIn)
+          if (loggedIn || !widget.emailSignIn)
             Text(
               'No real payments or public ride operations.',
               style: Theme.of(context).textTheme.bodySmall,
@@ -449,42 +651,75 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ),
   );
 
+  void continueFromMobile() {
+    final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 10 || digits.length > 15) {
+      setState(() => message = 'Enter a valid mobile number to continue.');
+      return;
+    }
+    setState(() {
+      showEmailStep = true;
+      message = '';
+    });
+  }
+
   List<Widget> authForm() => [
-    if (!useEmailSignIn)
+    if (!widget.emailSignIn)
       TextField(
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
     if (challengeId == null) ...[
-      const SizedBox(height: 8),
-      TextField(
-        controller: phone,
-        keyboardType: useEmailSignIn
-            ? TextInputType.emailAddress
-            : TextInputType.phone,
-        decoration: const InputDecoration(
-          labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-          prefixIcon: Icon(
-            useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+      if (widget.emailSignIn) ...[
+        const SizedBox(height: 10),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          enabled: !busy,
+          decoration: const InputDecoration(
+            labelText: 'Mobile number',
+            prefixIcon: Icon(Icons.phone_android_rounded),
           ),
         ),
-      ),
-      if (useEmailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 8),
+        const Text('We send your sign-in code to your email, not SMS.'),
+      ],
+      const SizedBox(height: 8),
+      if (!widget.emailSignIn || showEmailStep)
+        TextField(
+          controller: phone,
+          keyboardType: widget.emailSignIn
+              ? TextInputType.emailAddress
+              : TextInputType.phone,
+          decoration: InputDecoration(
+            labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
+            prefixIcon: Icon(
+              widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+            ),
+          ),
+        ),
+      if (widget.emailSignIn && !showEmailStep) ...[
         const SizedBox(height: 12),
         FilledButton(
+          onPressed: busy ? null : continueFromMobile,
+          child: const Text('Continue'),
+        ),
+      ] else if (widget.emailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestReturningOtp,
+          child: const Text('Email me a sign-in code'),
+        ),
+        TextButton(
           onPressed: busy
               ? null
-              : () {
-                  if (phone.text.trim().isEmpty) {
-                    setState(() => message = 'Enter your email to continue.');
-                    return;
-                  }
-                  setState(() {
-                    showEmailProfile = true;
-                    message = '';
-                  });
-                },
-          child: const Text('Continue'),
+              : () => setState(() {
+                  signingUp = true;
+                  showEmailProfile = true;
+                  message = 'Enter your details to create an account.';
+                }),
+          child: const Text('Create an account'),
         ),
       ] else ...[
         const SizedBox(height: 8),
@@ -498,26 +733,26 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           decoration: const InputDecoration(labelText: 'Vehicle number'),
         ),
         const SizedBox(height: 8),
-        if (useEmailSignIn) ...[
-          const SizedBox(height: 8),
-          TextField(
-            controller: contactPhone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Contact phone (required for new accounts)',
-              helperText: 'Already registered? You can leave this blank.',
-            ),
+        if (widget.emailSignIn && signingUp)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    signingUp = false;
+                    showEmailProfile = false;
+                    message = '';
+                  }),
+            child: const Text('Back to sign in'),
           ),
-        ],
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : requestOtp,
-          child: const Text(
-            useEmailSignIn ? 'Email me a code' : 'Request test OTP',
+          child: Text(
+            widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
           ),
         ),
       ],
-      if (useEmailSignIn) ...[
+      if (widget.emailSignIn) ...[
         const SizedBox(height: 12),
         Tooltip(
           message: googleSignInAvailable
@@ -557,7 +792,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             child: const Text('Edit details'),
           ),
           TextButton(
-            onPressed: busy ? null : requestOtp,
+            onPressed: busy
+                ? null
+                : widget.emailSignIn && !showEmailProfile
+                ? requestReturningOtp
+                : requestOtp,
             child: const Text('Request new code'),
           ),
         ],
@@ -599,7 +838,13 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ),
     if (approved) ...[
       SwitchListTile(
-        title: Text(online ? 'Online for ride offers' : 'Offline'),
+        title: Text(
+          !online
+              ? 'Offline'
+              : serverAvailable
+              ? 'Online for ride offers'
+              : 'Location sharing · availability not confirmed',
+        ),
         subtitle: Text(
           lastLocationAt == null
               ? 'Location is not being shared'
@@ -619,9 +864,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             leading: const Icon(Icons.inbox_outlined),
             title: const Text('No open requests.'),
             subtitle: Text(
-              online
+              !online
+                  ? 'Go online to receive nearby rides.'
+                  : serverAvailable
                   ? 'Waiting for nearby rides.'
-                  : 'Go online to receive nearby rides.',
+                  : 'No offers until the server confirms availability.',
             ),
           ),
         ),

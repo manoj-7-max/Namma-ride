@@ -5,14 +5,16 @@ import 'package:http/http.dart' as http;
 const useEmailSignIn = bool.fromEnvironment('EMAIL_SIGN_IN');
 
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
   @override
   String toString() => message;
 }
 
 class CustomerApi {
-  CustomerApi(this.baseUrl, this.client);
+  CustomerApi(this.baseUrl, this.client, {this.emailSignIn = useEmailSignIn});
+  final bool emailSignIn;
   final String baseUrl;
   final http.Client client;
   String? token;
@@ -42,16 +44,34 @@ class CustomerApi {
     await _send('POST', '/api/v1/auth/google/unlink', authenticated: true);
   }
 
+  Future<Map<String, dynamic>> requestReturningCode(String email) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/email/sign-in/request',
+      body: {'email': email, 'role': 'customer'},
+    );
+    return result as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> readSession() async {
+    final result = await _send(
+      'GET',
+      '/api/v1/auth/session',
+      authenticated: true,
+    );
+    return result as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> requestOtp({
     required String phone,
     required String name,
     String? contactPhone,
   }) async => (await _send(
     'POST',
-    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
+    emailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
     body: {
-      useEmailSignIn ? 'email' : 'phone': phone,
-      if (useEmailSignIn && contactPhone != null) 'contact_phone': contactPhone,
+      emailSignIn ? 'email' : 'phone': phone,
+      if (emailSignIn && contactPhone != null) 'contact_phone': contactPhone,
       'role': 'customer',
       'display_name': name,
     },
@@ -64,10 +84,10 @@ class CustomerApi {
   }) async {
     final result = await _send(
       'POST',
-      useEmailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
+      emailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
       body: {
         'challenge_id': challengeId,
-        useEmailSignIn ? 'email' : 'phone': phone,
+        emailSignIn ? 'email' : 'phone': phone,
         'otp': otp,
       },
     );
@@ -183,6 +203,7 @@ class CustomerApi {
     } on FormatException {
       throw ApiException(
         'Unexpected server response (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -190,6 +211,7 @@ class CustomerApi {
         decoded is Map
             ? decoded['detail']?.toString() ?? 'Request failed'
             : 'Request failed (${response.statusCode})',
+        statusCode: response.statusCode,
       );
     }
     return decoded;
