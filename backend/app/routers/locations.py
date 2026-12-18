@@ -14,6 +14,7 @@ from app.schemas import (
     DriverLocationUpdate,
     NearbyDriverSummary,
 )
+from app.service_area import point_allowed
 from app.services import current_driver_candidates
 
 router = APIRouter(prefix="/api/v1", tags=["locations"])
@@ -34,10 +35,13 @@ def update_driver_location(
         raise HTTPException(422, "Location timestamp is in the future")
     if payload.accuracy_m > settings.location_max_accuracy_m:
         raise HTTPException(422, "Location accuracy is insufficient")
+    available_in_area = payload.available and point_allowed(
+        settings.pilot_service_area, payload.latitude, payload.longitude
+    )
     location = db.get(DriverLocation, principal.user.id)
     if (
         location
-        and payload.available
+        and available_in_area
         and location.updated_at
         > now - timedelta(seconds=settings.location_min_interval_seconds)
     ):
@@ -49,7 +53,8 @@ def update_driver_location(
     location.longitude = payload.longitude
     location.accuracy_m = payload.accuracy_m
     location.captured_at = captured_at
-    location.available = payload.available
+    # Keep the latest position for an assigned ride, but do not dispatch outside the pilot.
+    location.available = available_in_area
     location.updated_at = now
     db.commit()
     db.refresh(location)
