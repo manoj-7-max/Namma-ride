@@ -74,6 +74,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   List<Map<String, dynamic>> requests = [];
   List<Map<String, dynamic>> rides = [];
   bool online = false;
+  bool serverAvailable = false;
   Timer? locationTimer;
   DateTime? lastLocationAt;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
@@ -215,6 +216,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       requests = [];
       approved = false;
       online = false;
+      serverAvailable = false;
       lastLocationAt = null;
       name.clear();
       phone.clear();
@@ -464,6 +466,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       if (lastLocationAt != null) await sendLocation(false);
       setState(() {
         online = false;
+        serverAvailable = false;
         message = 'Offline · location sharing stopped.';
       });
       return;
@@ -491,7 +494,10 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         await refresh();
       } catch (_) {
         if (mounted) {
-          setState(() => message = 'Offline · retrying location sync…');
+          setState(() {
+            serverAvailable = false;
+            message = 'Availability not confirmed · retrying location sync…';
+          });
         }
       }
     });
@@ -504,13 +510,19 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         timeLimit: Duration(seconds: 10),
       ),
     );
-    await api!.updateLocation(
+    final result = await api!.updateLocation(
       latitude: position.latitude,
       longitude: position.longitude,
       accuracy: position.accuracy,
       available: available,
     );
-    if (mounted) setState(() => lastLocationAt = DateTime.now());
+    if (mounted) {
+      setState(() {
+        lastLocationAt = DateTime.now();
+        serverAvailable = available && result['available'] == true;
+        if (available && !serverAvailable) requests = [];
+      });
+    }
   }
 
   void startLiveUpdates(List<Map<String, dynamic>> assigned) {
@@ -826,7 +838,13 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ),
     if (approved) ...[
       SwitchListTile(
-        title: Text(online ? 'Online for ride offers' : 'Offline'),
+        title: Text(
+          !online
+              ? 'Offline'
+              : serverAvailable
+              ? 'Online for ride offers'
+              : 'Location sharing · availability not confirmed',
+        ),
         subtitle: Text(
           lastLocationAt == null
               ? 'Location is not being shared'
@@ -846,9 +864,11 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             leading: const Icon(Icons.inbox_outlined),
             title: const Text('No open requests.'),
             subtitle: Text(
-              online
+              !online
+                  ? 'Go online to receive nearby rides.'
+                  : serverAvailable
                   ? 'Waiting for nearby rides.'
-                  : 'Go online to receive nearby rides.',
+                  : 'No offers until the server confirms availability.',
             ),
           ),
         ),
