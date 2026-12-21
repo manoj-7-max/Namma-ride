@@ -4,6 +4,17 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val signingMode = providers.environmentVariable("NAMMA_SIGNING_MODE").orNull
+val releaseRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+if (releaseRequested && signingMode !in listOf("testing", "production")) {
+    throw GradleException("Release builds require NAMMA_SIGNING_MODE=testing or production")
+}
+fun requiredSigningValue(name: String): String =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("Missing signing environment variable " + name)
+
 android {
     namespace = "in.nammaride.namma_ride_driver"
     compileSdk = flutter.compileSdkVersion
@@ -37,11 +48,28 @@ android {
         }
     }
 
+    signingConfigs {
+        if (signingMode == "production") {
+            create("production") {
+                val signingFile = file(requiredSigningValue("NAMMA_ANDROID_KEYSTORE_PATH"))
+                if (!signingFile.isFile) {
+                    throw GradleException("Production signing keystore is unavailable")
+                }
+                storeFile = signingFile
+                storePassword = requiredSigningValue("NAMMA_ANDROID_STORE_PASSWORD")
+                keyAlias = requiredSigningValue("NAMMA_ANDROID_KEY_ALIAS")
+                keyPassword = requiredSigningValue("NAMMA_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when (signingMode) {
+                "production" -> signingConfigs.getByName("production")
+                "testing" -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }

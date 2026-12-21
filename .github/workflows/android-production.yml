@@ -1,0 +1,130 @@
+name: Android production signing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-production-signing
+  cancel-in-progress: false
+
+jobs:
+  signed-apk:
+    if: github.ref == 'refs/heads/main'
+    environment: production-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: customer
+            title: Customer
+            secret_prefix: CUSTOMER
+          - app: driver
+            title: Driver
+            secret_prefix: DRIVER
+    env:
+      NAMMA_SIGNING_MODE: production
+      EXPECTED_CERT_SHA256: ${{ vars[format('{0}_SIGNING_CERT_SHA256', matrix.secret_prefix)] }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate signing configuration and prepare private keystore
+        env:
+          NAMMA_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/${{ matrix.app }}.keystore
+          KEYSTORE_BASE64: ${{ secrets[format('{0}_KEYSTORE_BASE64', matrix.secret_prefix)] }}
+          KEY_ALIAS: ${{ secrets[format('{0}_KEY_ALIAS', matrix.secret_prefix)] }}
+          STORE_PASSWORD: ${{ secrets[format('{0}_STORE_PASSWORD', matrix.secret_prefix)] }}
+          KEY_PASSWORD: ${{ secrets[format('{0}_KEY_PASSWORD', matrix.secret_prefix)] }}
+        run: |
+          python - <<'PY'
+          import base64
+          import os
+          import re
+          from pathlib import Path
+          for name in ("KEYSTORE_BASE64", "KEY_ALIAS", "STORE_PASSWORD", "KEY_PASSWORD"):
+              if not os.environ.get(name):
+                  raise SystemExit("Missing production signing secret " + name)
+          if not re.fullmatch(r"[a-fA-F0-9]{64}", os.environ["EXPECTED_CERT_SHA256"].replace(":", "")):
+              raise SystemExit("Configure the approved signing certificate SHA-256 variable")
+          path = Path(os.environ["NAMMA_ANDROID_KEYSTORE_PATH"])
+          data = base64.b64decode(os.environ["KEYSTORE_BASE64"], validate=True)
+          if not data:
+              raise SystemExit("Empty signing keystore")
+          descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+          with os.fdopen(descriptor, "wb") as file:
+              file.write(data)
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Analyze and test the selected app
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+      - name: Build using protected production signing
+        working-directory: apps/${{ matrix.app }}
+        env:
+          NAMMA_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/${{ matrix.app }}.keystore
+          NAMMA_ANDROID_KEY_ALIAS: ${{ secrets[format('{0}_KEY_ALIAS', matrix.secret_prefix)] }}
+          NAMMA_ANDROID_STORE_PASSWORD: ${{ secrets[format('{0}_STORE_PASSWORD', matrix.secret_prefix)] }}
+          NAMMA_ANDROID_KEY_PASSWORD: ${{ secrets[format('{0}_KEY_PASSWORD', matrix.secret_prefix)] }}
+        run: flutter build apk --release --flavor pilot --dart-define=API_BASE_URL=https://api.manojbusinesssolutions.in --dart-define=EMAIL_SIGN_IN=true
+      - name: Verify identity, certificate and manifest
+        env:
+          ROLE: ${{ matrix.app }}
+          TITLE: ${{ matrix.title }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p signed-artifacts
+          apk="signed-artifacts/NammaRide-$TITLE.apk"
+          cp "apps/$ROLE/build/app/outputs/flutter-apk/app-pilot-release.apk" "$apk"
+          python scripts/verify_android_apk.py \
+            --apk "$apk" --build-tools "$ANDROID_HOME/build-tools/36.0.0" \
+            --package "in.nammaride.namma_ride_$ROLE.pilot" \
+            --expected-cert "$EXPECTED_CERT_SHA256"
+          (cd signed-artifacts && sha256sum "NammaRide-$TITLE.apk" > "NammaRide-$TITLE.apk.sha256")
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          path = Path("signed-artifacts") / ("NammaRide-" + os.environ["TITLE"] + ".apk")
+          metadata = dict(source_sha=os.environ["SOURCE_SHA"], package="in.nammaride.namma_ride_" + os.environ["ROLE"] + ".pilot",
+                          version="0.4.3+8", certificate_sha256=os.environ["EXPECTED_CERT_SHA256"].replace(":", "").lower(),
+                          apk_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), signing="production")
+          path.with_suffix(".json").write_text(json.dumps(metadata, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: namma-ride-${{ matrix.app }}-production-${{ github.sha }}
+          path: signed-artifacts/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Remove private signing material
+        if: always()
+        env:
+          NAMMA_ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/${{ matrix.app }}.keystore
+        run: |
+          if [ -f "$NAMMA_ANDROID_KEYSTORE_PATH" ]; then
+            shred -u "$NAMMA_ANDROID_KEYSTORE_PATH"
+          fi
