@@ -157,7 +157,7 @@ class _TripPickerState extends State<TripPicker> {
               onChanged: queryChanged,
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
-                labelText: 'Search for an address or landmark',
+                labelText: 'Search for a shop, landmark or address',
                 prefixIcon: Icon(Icons.search),
                 counterText: '',
               ),

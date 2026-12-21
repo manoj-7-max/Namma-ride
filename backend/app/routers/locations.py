@@ -9,6 +9,7 @@ from app.auth import Principal, require_role, utc_now
 from app.config import get_settings
 from app.database import get_db
 from app.models import DriverLocation, Ride
+from app.pilot_pois import merge_places, search_catalog
 from app.road_routing import search_places
 from app.routers.rides import approved_driver
 from app.schemas import (
@@ -106,8 +107,17 @@ def find_places(
     if len(q) < 3 or any(ord(char) < 32 for char in q):
         raise HTTPException(422, "Enter at least three characters for place search.")
     settings = get_settings()
-    return PlaceSearchOut(
-        places=search_places(
+    local = search_catalog(
+        settings.pilot_poi_catalog_json, settings.pilot_service_area, q
+    )
+    if len(local) >= 5 or not settings.place_photon_base_url:
+        return PlaceSearchOut(places=merge_places(local, []))
+    try:
+        external = search_places(
             settings.place_photon_base_url, settings.pilot_service_area, q
         )
-    )
+    except HTTPException as exc:
+        if not local or exc.status_code != 503:
+            raise
+        external = []
+    return PlaceSearchOut(places=merge_places(local, external))

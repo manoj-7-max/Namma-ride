@@ -4,6 +4,7 @@ from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.pilot_pois import load_pilot_pois
 from app.road_routing import validate_provider_base
 from app.service_area import parse_service_area
 
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
     pilot_service_area: str = ""
     route_osrm_base_url: str = ""
     place_photon_base_url: str = ""
+    pilot_poi_catalog_json: str = ""
     matching_radius_km: float = Field(default=8.0, gt=0, le=25)
     location_max_age_seconds: int = Field(default=120, ge=30, le=600)
     location_max_accuracy_m: float = Field(default=100.0, gt=0, le=500)
@@ -60,6 +62,12 @@ class Settings(BaseSettings):
     @classmethod
     def validate_place_provider(cls, value: str) -> str:
         return validate_provider_base(value, "photon")
+
+    @field_validator("pilot_poi_catalog_json")
+    @classmethod
+    def validate_place_catalog(cls, value: str) -> str:
+        load_pilot_pois(value)
+        return value.strip()
 
     @field_validator("pilot_service_area")
     @classmethod

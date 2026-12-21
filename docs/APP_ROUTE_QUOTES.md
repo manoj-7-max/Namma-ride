@@ -57,3 +57,19 @@ References: [OSRM Route API](https://project-osrm.org/docs/) and
    a mock or explicitly isolated test setup. Do not register a Bike as an
    Auto/Cab to pass production approval, and do not open real Bike dispatch
    or operations as part of this rehearsal.
+
+## Verified local landmarks and business aliases
+
+`PILOT_POI_CATALOG_JSON` is optional, blank by default. Each entry is an object
+with `label`, numeric `latitude` and `longitude`, and optional `aliases` array of
+up to eight strings, including Tamil names and known transliterations. Keep it
+to verified public landmark/shop/factory names and verified public entrance
+pins; do not add private addresses or invent coordinates. Use a single-line
+JSON array, no more than 150 entries / 64 KiB. Create the list privately and
+verify each map pin before adding it. Do not scrape another service's listings.
+
+Results are restricted to the pilot search area, prefer exact curated names or
+aliases, and tolerate one small edit in a longer search word. Results merge
+with configured Photon when available without repeating nearby same-name
+results. Local search still works by itself; if no place matches, users can
+pin a point on the map. This setting does not configure road routing.
