@@ -158,8 +158,8 @@ def summary(
             .where(Ride.status.in_(["matching", "accepted", "arrived", "started"]))
         )
         or 0,
-        "customer_limit": 100,
-        "driver_limit": 10,
+        "customer_limit": None,
+        "driver_limit": None,
     }
 
 
@@ -171,7 +171,7 @@ def drivers(
         DriverOut(
             id=user.id,
             display_name=user.display_name,
-            phone=user.phone,
+            phone=user.contact_phone or user.phone,
             vehicle_number=user.vehicle_number,
             approved=user.driver_approved,
             suspended=user.driver_suspended,
@@ -199,7 +199,7 @@ def approve_driver(
     return DriverOut(
         id=driver.id,
         display_name=driver.display_name,
-        phone=driver.phone,
+        phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
@@ -225,7 +225,7 @@ def suspend_driver(
     return DriverOut(
         id=driver.id,
         display_name=driver.display_name,
-        phone=driver.phone,
+        phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
@@ -240,7 +240,7 @@ def customers(
         CustomerOut(
             id=user.id,
             display_name=user.display_name,
-            phone=user.phone,
+            phone=user.contact_phone or user.phone,
             active=user.is_active,
             created_at=user.created_at,
         )
@@ -267,7 +267,7 @@ def set_customer_active(
     return CustomerOut(
         id=customer.id,
         display_name=customer.display_name,
-        phone=customer.phone,
+        phone=customer.contact_phone or customer.phone,
         active=customer.is_active,
         created_at=customer.created_at,
     )

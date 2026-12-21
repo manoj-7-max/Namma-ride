@@ -1,11 +1,13 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from conftest import engine
 from fastapi.testclient import TestClient
 from otp_helpers import request_pilot_otp
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth import issue_token
 from app.config import get_settings
 from app.main import app
 from app.models import RideDispatch
@@ -253,3 +255,63 @@ def test_expired_offer_retries_next_nearest_driver():
     assert client.get("/api/v1/driver/requests", headers=bearer(first)).json() == []
     retried = client.get("/api/v1/driver/requests", headers=bearer(second)).json()
     assert [item["id"] for item in retried] == [ride["id"]]
+
+
+def test_cancel_releases_driver_and_bike_cannot_book():
+    customer = register("customer", "9876543220", "Vani")
+    driver = register("driver", "9876543221", "Arun", "TN19EF1111")
+    approve(driver)
+    assert (
+        client.put(
+            "/api/v1/driver/location", headers=bearer(driver), json=location()
+        ).status_code
+        == 200
+    )
+    payload = dict(
+        pickup="Pickup",
+        dropoff="Dropoff",
+        estimated_distance_km=2,
+        pickup_latitude=12.508,
+        pickup_longitude=79.884,
+        dropoff_latitude=12.51,
+        dropoff_longitude=79.89,
+    )
+    for vehicle in ("bike", "auto", "car"):
+        response = client.post(
+            "/api/v1/rides",
+            headers=bearer(customer),
+            json={**payload, "vehicle_category": vehicle},
+        )
+        if vehicle == "bike":
+            assert response.status_code == 422
+            continue
+        assert response.status_code == 201
+        assert response.json()["status"] == "matching"
+        ride_id = response.json()["id"]
+        assert (
+            client.patch(
+                f"/api/v1/rides/{ride_id}/status",
+                headers=bearer(customer),
+                json={"status": "cancelled"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get("/api/v1/driver/requests", headers=bearer(driver)).json() == []
+        )
+
+
+@pytest.mark.parametrize("role", ["customer", "driver"])
+def test_logout_revokes_only_the_presented_session(role):
+    account = register(
+        role, "9876543220", "Vani", "TN19EF1111" if role == "driver" else None
+    )
+    other = {"Authorization": f"Bearer {issue_token(role, account['user']['id'])}"}
+    assert (
+        client.post("/api/v1/auth/logout", headers=bearer(account)).status_code == 204
+    )
+    assert (
+        client.get("/api/v1/auth/session", headers=bearer(account)).status_code == 401
+    )
+    assert client.get("/api/v1/rides/mine", headers=bearer(account)).status_code == 401
+    assert client.get("/api/v1/auth/session", headers=other).status_code == 200

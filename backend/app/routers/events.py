@@ -1,14 +1,15 @@
 import asyncio
 import json
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import Principal, require_role
+from app.auth import Principal, google_session_valid, require_role
 from app.database import get_db, get_engine
-from app.models import Ride, RideEvent
+from app.models import RevokedSession, Ride, RideEvent, User
 from app.schemas import RideEventOut
 
 router = APIRouter(prefix="/api/v1/rides", tags=["ride events"])
@@ -48,17 +49,37 @@ async def stream_ride_events(
 ):
     authorize(db.get(Ride, ride_id), principal)
 
+    user_id = principal.user.id if principal.user else None
+    # Release the request connection before streaming for up to two minutes.
+    db.close()
+
     async def generate():
         cursor = after_id
         for _ in range(60):
             if await request.is_disconnected():
                 break
-            with Session(get_engine()) as session:
+            if principal.expires_at is not None and time.time() >= principal.expires_at:
+                break
+            with Session(get_engine(), expire_on_commit=False) as session:
+                if user_id is not None:
+                    user = session.get(User, user_id)
+                    if (
+                        not user
+                        or not user.is_active
+                        or user.driver_suspended
+                        or session.get(RevokedSession, principal.digest)
+                        or (
+                            principal.method == "google"
+                            and not google_session_valid(principal, user)
+                        )
+                    ):
+                        break
                 events = session.scalars(
                     select(RideEvent)
                     .where(RideEvent.ride_id == ride_id, RideEvent.id > cursor)
                     .order_by(RideEvent.id)
                 ).all()
+                session.close()
                 for event in events:
                     cursor = event.id
                     payload = {

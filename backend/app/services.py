@@ -8,19 +8,32 @@ from app.auth import utc_now
 from app.config import get_settings
 from app.models import DriverLocation, Ride, RideDispatch, RideEvent, User
 from app.schemas import DriverLocationOut, DriverOut, RideOut
-
-FARE_RULES = {
-    "auto": (5000, 1500, 7000),
-    "car": (8000, 2200, 12000),
-    # Bike taxi remains demo-only and must not be enabled for public operations.
-    "bike": (3000, 1000, 5000),
-}
+from app.service_area import point_allowed, ride_allowed
 
 
 def fare_for(distance_tenths_km: int, vehicle_category: str = "auto") -> int:
-    base, per_km, minimum = FARE_RULES[vehicle_category]
-    calculated = base + (distance_tenths_km * per_km + 5) // 10
-    return max(minimum, calculated)
+    """Calculate a distance-only pilot estimate in integer paise."""
+    settings = get_settings()
+    rules = {
+        "auto": (
+            settings.fare_auto_base_paise,
+            settings.fare_auto_included_tenths_km,
+            settings.fare_auto_per_km_paise,
+        ),
+        "car": (
+            settings.fare_car_base_paise,
+            settings.fare_car_included_tenths_km,
+            settings.fare_car_per_km_paise,
+        ),
+        "bike": (
+            settings.fare_bike_base_paise,
+            settings.fare_bike_included_tenths_km,
+            settings.fare_bike_per_km_paise,
+        ),
+    }
+    base, included_tenths, per_km = rules[vehicle_category]
+    excess_tenths = max(0, distance_tenths_km - included_tenths)
+    return base + (excess_tenths * per_km + 5) // 10
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -33,23 +46,23 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * earth_radius_km * asin(sqrt(value))
 
 
-def current_driver_candidates(
-    db: Session, latitude: float, longitude: float, *, lock: bool = False
-):
+def current_driver_candidates(db: Session, latitude: float, longitude: float):
     settings = get_settings()
+    if not point_allowed(settings.pilot_service_area, latitude, longitude):
+        return []
     cutoff = utc_now() - timedelta(seconds=settings.location_max_age_seconds)
     statement = (
         select(DriverLocation, User)
         .join(User, User.id == DriverLocation.driver_id)
         .where(
             User.driver_approved.is_(True),
+            User.is_active.is_(True),
+            User.driver_suspended.is_(False),
             DriverLocation.available.is_(True),
             DriverLocation.captured_at >= cutoff,
             DriverLocation.accuracy_m <= settings.location_max_accuracy_m,
         )
     )
-    if lock:
-        statement = statement.with_for_update(skip_locked=True)
     rows = db.execute(statement).all()
     busy_driver_ids = set(
         db.scalars(
@@ -75,6 +88,9 @@ def current_driver_candidates(
         )
         for location, user in rows
         if user.id not in busy_driver_ids
+        and point_allowed(
+            settings.pilot_service_area, location.latitude, location.longitude
+        )
     ]
     return sorted(
         (
@@ -91,6 +107,16 @@ def add_event(db: Session, ride: Ride, event_type: str, detail: str | None = Non
 
 
 def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
+    if ride.vehicle_category == "bike" or not ride_allowed(
+        get_settings().pilot_service_area,
+        ride.pickup_latitude,
+        ride.pickup_longitude,
+        ride.dropoff_latitude,
+        ride.dropoff_longitude,
+    ):
+        ride.status = "no_driver_available"
+        add_event(db, ride, "outside_pilot_service_area")
+        return None
     if ride.pickup_latitude is None or ride.pickup_longitude is None:
         return None
     already_tried = set(
@@ -98,10 +124,43 @@ def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
             select(RideDispatch.driver_id).where(RideDispatch.ride_id == ride.id)
         )
     )
-    for _, driver, distance in current_driver_candidates(
-        db, ride.pickup_latitude, ride.pickup_longitude, lock=True
+    for fix, driver, distance in current_driver_candidates(
+        db, ride.pickup_latitude, ride.pickup_longitude
     ):
         if driver.id in already_tried:
+            continue
+        # Lock only the selected candidate. Locking the entire fleet makes
+        # concurrent bookings see no available drivers. Recheck after locking.
+        locked = db.scalar(
+            select(User.id)
+            .join(DriverLocation, DriverLocation.driver_id == User.id)
+            .where(
+                User.id == driver.id,
+                User.driver_approved,
+                User.is_active,
+                ~User.driver_suspended,
+                DriverLocation.available,
+                DriverLocation.updated_at == fix.updated_at,
+                DriverLocation.captured_at == fix.captured_at,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        if (
+            not locked
+            or db.scalar(
+                select(RideDispatch.id).where(
+                    RideDispatch.driver_id == driver.id,
+                    RideDispatch.status == "offered",
+                    RideDispatch.expires_at > utc_now(),
+                )
+            )
+            or db.scalar(
+                select(Ride.id).where(
+                    Ride.driver_id == driver.id,
+                    Ride.status.in_(("accepted", "arrived", "started")),
+                )
+            )
+        ):
             continue
         dispatch = RideDispatch(
             ride_id=ride.id,
@@ -129,6 +188,16 @@ def expire_and_retry(db: Session, ride: Ride):
         .order_by(RideDispatch.id.desc())
     )
     if active and active.expires_at <= utc_now():
+        # Serialize retries with acceptance, rejection and cancellation.
+        if not db.scalar(
+            select(Ride.id)
+            .where(Ride.id == ride.id, Ride.status == "matching")
+            .with_for_update(skip_locked=True)
+        ):
+            return
+        db.refresh(active)
+        if active.status != "offered":
+            return
         active.status = "expired"
         add_event(db, ride, "offer_expired")
         offer_next_driver(db, ride)

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -7,6 +8,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'google_identity.dart';
+import 'premium_welcome.dart';
+import 'session_vault.dart';
 
 void main() => runApp(const NammaRideCustomerApp());
 
@@ -22,10 +26,10 @@ class NammaRideCustomerApp extends StatelessWidget {
       colorSchemeSeed: const Color(0xFF166547),
       useMaterial3: true,
       inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.all(Radius.circular(14)),
-        ),
+        border: UnderlineInputBorder(),
         filled: true,
+        fillColor: Color(0x00000000),
+        contentPadding: EdgeInsets.symmetric(vertical: 16, horizontal: 8),
       ),
     ),
     home: CustomerHome(client: client),
@@ -33,33 +37,56 @@ class NammaRideCustomerApp extends StatelessWidget {
 }
 
 class CustomerHome extends StatefulWidget {
-  const CustomerHome({super.key, this.client});
+  const CustomerHome({
+    super.key,
+    this.client,
+    this.sessionVault = const AndroidSessionVault(),
+    this.emailSignIn = useEmailSignIn,
+    this.serverBase = const String.fromEnvironment('API_BASE_URL'),
+  });
+  final SessionVault sessionVault;
+  final bool emailSignIn;
+  final String serverBase;
   final http.Client? client;
   @override
   State<CustomerHome> createState() => _CustomerHomeState();
 }
 
 class _CustomerHomeState extends State<CustomerHome> {
-  final server = TextEditingController(
-    text: const String.fromEnvironment('API_BASE_URL'),
-  );
+  late final server = TextEditingController(text: widget.serverBase);
   final phone = TextEditingController();
+  final contactPhone = TextEditingController();
   final name = TextEditingController();
   final otp = TextEditingController();
   final pickup = TextEditingController();
   final dropoff = TextEditingController();
   final distance = TextEditingController();
+  final pickupFocus = FocusNode();
+  final routePanel = GlobalKey();
   late final http.Client httpClient = widget.client ?? http.Client();
   CustomerApi? api;
   int? challengeId;
   String? userName;
   List<Map<String, dynamic>> rides = [];
-  String message = 'Register or sign in with your phone number.';
+  late String message = widget.emailSignIn
+      ? ''
+      : 'Register or sign in with your phone number.';
   String vehicleCategory = 'auto';
   double? fareEstimate;
   bool busy = false;
-  LatLng? pickupPoint = const LatLng(12.508, 79.884);
-  LatLng? dropoffPoint = const LatLng(12.515, 79.89);
+  bool showEmailStep = false;
+  bool showEmailProfile = false;
+  bool signingUp = false;
+  bool restoringSession = false;
+  bool restoreUnavailable = false;
+  bool emailOtpSession = false;
+  bool googleLinked = false;
+  late LatLng? pickupPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.508, 79.884);
+  late LatLng? dropoffPoint = widget.emailSignIn
+      ? null
+      : const LatLng(12.515, 79.89);
   Timer? polling;
   Timer? reconnectTimer;
   StreamSubscription<Map<String, dynamic>>? liveEvents;
@@ -67,7 +94,15 @@ class _CustomerHomeState extends State<CustomerHome> {
   int lastEventId = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (supportsSecureSession) unawaited(restoreSession());
+  }
+
+  @override
   void dispose() {
+    contactPhone.dispose();
+    pickupFocus.dispose();
     for (final controller in [
       server,
       phone,
@@ -86,26 +121,133 @@ class _CustomerHomeState extends State<CustomerHome> {
     super.dispose();
   }
 
+  bool get supportsSecureSession =>
+      widget.emailSignIn && Uri.tryParse(widget.serverBase)?.scheme == 'https';
+
+  Future<void> restoreSession() async {
+    setState(() {
+      restoringSession = true;
+      restoreUnavailable = false;
+    });
+    try {
+      final raw = await widget.sessionVault.read();
+      if (raw == null || !mounted) return;
+      final stored = jsonDecode(raw) as Map<String, dynamic>;
+      final token = stored['token'] as String?;
+      final cachedUser = stored['user'] as Map<String, dynamic>?;
+      final candidate = CustomerApi(
+        widget.serverBase,
+        httpClient,
+        emailSignIn: true,
+      );
+      if (stored['server'] != candidate.base ||
+          token == null ||
+          token.isEmpty ||
+          cachedUser?['role'] != 'customer') {
+        await widget.sessionVault.clear();
+        return;
+      }
+      candidate.token = token;
+      Map<String, dynamic> user;
+      try {
+        user = await candidate.readSession();
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+        // Older servers validate the same signed session on the rides endpoint.
+        await candidate.rides();
+        user = cachedUser!;
+      }
+      if (user['role'] != 'customer' ||
+          user['is_active'] == false ||
+          user['driver_suspended'] == true) {
+        await widget.sessionVault.clear();
+        return;
+      }
+      if (!mounted) return;
+      api = candidate;
+      await finishSignIn({'user': user}, emailOtp: false, persist: false);
+    } on ApiException catch (error) {
+      if (error.statusCode == 401 || error.statusCode == 403) {
+        await clearStoredSession();
+        if (mounted) {
+          setState(() {
+            api = null;
+            message = 'Your session ended. Sign in again.';
+          });
+        }
+      } else if (mounted && !loggedIn) {
+        setState(() => restoreUnavailable = true);
+      }
+    } on FormatException {
+      await clearStoredSession();
+    } on TypeError {
+      await clearStoredSession();
+    } catch (_) {
+      if (mounted && !loggedIn) {
+        // Unsupported platform or temporary offline: never show a fake session.
+        setState(() => restoreUnavailable = true);
+      }
+    } finally {
+      if (mounted) setState(() => restoringSession = false);
+    }
+  }
+
+  Future<bool> clearStoredSession() async {
+    if (!supportsSecureSession) return true;
+    try {
+      await widget.sessionVault.clear();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get loggedIn => api?.token != null;
   Future<void> signOut() async {
+    final cleared = await clearStoredSession();
     polling?.cancel();
     if (!mounted) return;
     reconnectTimer?.cancel();
     await liveEvents?.cancel();
+    var revoked = false;
+    try {
+      await api?.logout().timeout(const Duration(seconds: 4));
+      revoked = true;
+    } on ApiException catch (error) {
+      revoked = error.statusCode == 401;
+    } catch (_) {
+      // Local sign-out must still finish if the API is unreachable.
+    }
     if (!mounted) return;
     setState(() {
       api = null;
+      showEmailStep = false;
+      showEmailProfile = false;
+      signingUp = false;
+      emailOtpSession = false;
+      googleLinked = false;
       liveEvents = null;
       watchedRideId = null;
       lastEventId = 0;
       challengeId = null;
       rides = [];
+      pickupPoint = widget.emailSignIn ? null : const LatLng(12.508, 79.884);
+      dropoffPoint = widget.emailSignIn ? null : const LatLng(12.515, 79.89);
+      pickup.clear();
+      dropoff.clear();
+      distance.clear();
+      vehicleCategory = 'auto';
 
       name.clear();
       phone.clear();
+      contactPhone.clear();
       otp.clear();
       fareEstimate = null;
-      message = 'Signed out.';
+      message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      if (cleared && !revoked) {
+        message = 'Signed out here. Server logout could not be confirmed.';
+      }
+      restoreUnavailable = !cleared;
     });
   }
 
@@ -123,11 +265,42 @@ class _CustomerHomeState extends State<CustomerHome> {
     try {
       await action();
     } on ApiException catch (error) {
-      setState(() => message = error.message);
+      if (error.statusCode == 401 && loggedIn) await signOut();
+      if (mounted) setState(() => message = error.message);
     } catch (_) {
       setState(() => message = 'Cannot reach the private test server.');
     } finally {
       if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> requestReturningOtp() => run(sendReturningOtp);
+
+  Future<void> sendReturningOtp() async {
+    if (phone.text.trim().isEmpty) {
+      setState(() => message = 'Enter your email to continue.');
+      return;
+    }
+    if (!supportsSecureSession) {
+      setState(() => message = 'A secure sign-in server is required.');
+      return;
+    }
+    api = CustomerApi(server.text, httpClient, emailSignIn: true);
+    try {
+      final result = await api!.requestReturningCode(phone.text.trim());
+      if (!mounted) return;
+      setState(() {
+        challengeId = result['challenge_id'] as int;
+        otp.clear();
+        message = 'Check your email for the sign-in code.';
+      });
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+      if (!mounted) return;
+      setState(() {
+        showEmailProfile = true;
+        message = 'This server still needs your profile details before sending a code.';
+      });
     }
   }
 
@@ -136,14 +309,34 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (error != null ||
         phone.text.trim().isEmpty ||
         name.text.trim().isEmpty) {
-      setState(() => message = error ?? 'Phone and name are required.');
+      setState(
+        () => message =
+            error ??
+            (widget.emailSignIn
+                ? 'Email and name are required.'
+                : 'Phone and name are required.'),
+      );
       return;
     }
-    api = CustomerApi(server.text, httpClient);
-    final result = await api!.requestOtp(phone: phone.text, name: name.text);
+    if (widget.emailSignIn) {
+      final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.length < 10 || digits.length > 15) {
+        setState(() => message = 'Enter a valid mobile number.');
+        return;
+      }
+    }
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
+    final result = await api!.requestOtp(
+      phone: phone.text,
+      name: name.text,
+      contactPhone: contactPhone.text.trim().isEmpty
+          ? null
+          : contactPhone.text.trim(),
+    );
     setState(() {
       challengeId = result['challenge_id'] as int;
-      message = useEmailSignIn
+      otp.clear();
+      message = widget.emailSignIn
           ? 'Check your email for the sign-in code.'
           : 'OTP requested. Ask the private-test operator for the code.';
     });
@@ -154,17 +347,111 @@ class _CustomerHomeState extends State<CustomerHome> {
       setState(() => message = 'Enter the six-digit OTP.');
       return;
     }
-    final result = await api!.verifyOtp(
-      challengeId: challengeId!,
-      phone: phone.text,
-      otp: otp.text,
-    );
+    try {
+      final result = await api!.verifyOtp(
+        challengeId: challengeId!,
+        phone: phone.text,
+        otp: otp.text,
+      );
+      await finishSignIn(result, emailOtp: widget.emailSignIn);
+    } on ApiException catch (error) {
+      if (!widget.emailSignIn ||
+          error.statusCode != 422 ||
+          error.message != 'Create an account to continue') {
+        rethrow;
+      }
+      if (!mounted) return;
+      setState(() {
+        challengeId = null;
+        signingUp = true;
+        showEmailProfile = true;
+        otp.clear();
+        message = 'Create an account to continue. Then request a fresh code.';
+      });
+    }
+  });
+
+  Future<void> signInWithGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    api = CustomerApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
+    final result = await api!.googleLogin(idToken);
+    await finishSignIn(result, emailOtp: false);
+  });
+
+  Future<void> linkGoogle() => run(() async {
+    final idToken = await requestGoogleIdToken(server.text);
+    if (idToken == null || !mounted) return;
+    await api!.linkGoogle(idToken);
+    if (!mounted) return;
     setState(() {
-      userName =
-          (result['user'] as Map<String, dynamic>)['display_name'] as String;
+      googleLinked = true;
+      message = 'Google linked. You can use it next time you sign in.';
+    });
+  });
+
+  Future<void> unlinkGoogle() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Unlink Google?'),
+        content: const Text(
+          'This signs out other Google sessions. Email sign-in stays available.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Keep linked'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Unlink'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await run(() async {
+      await api!.unlinkGoogle();
+      if (!mounted) return;
+      setState(() {
+        googleLinked = false;
+        message = 'Google unlinked. Other Google sessions have ended.';
+      });
+    });
+  }
+
+  Future<void> finishSignIn(
+    Map<String, dynamic> result, {
+    required bool emailOtp,
+    bool persist = true,
+  }) async {
+    if (!mounted) return;
+    final user = result['user'] as Map<String, dynamic>;
+    bool storageIssue = false;
+    if (persist && supportsSecureSession && user['role'] == 'customer') {
+      try {
+        await widget.sessionVault.write(
+          jsonEncode({'server': api!.base, 'token': api!.token, 'user': user}),
+        );
+      } catch (_) {
+        storageIssue = true;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      emailOtpSession = emailOtp;
+      googleLinked = user['google_linked'] == true;
+      userName = user['display_name'] as String;
       message = 'Signed in. You can book a demo ride.';
     });
     await refresh();
+    if (storageIssue && mounted) {
+      setState(
+        () => message = 'Signed in. This device could not save the session.',
+      );
+    }
+    polling?.cancel();
     polling = Timer.periodic(const Duration(seconds: 8), (_) async {
       if (!mounted || busy) return;
       try {
@@ -175,7 +462,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         }
       }
     });
-  });
+  }
 
   Future<void> refresh() async {
     final result = await api!.rides();
@@ -236,6 +523,7 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (pickup.text.trim().length < 3 ||
         dropoff.text.trim().length < 3 ||
         km == null ||
+        !km.isFinite ||
         km <= 0 ||
         pickupPoint == null ||
         dropoffPoint == null) {
@@ -263,7 +551,7 @@ class _CustomerHomeState extends State<CustomerHome> {
 
   Future<void> estimateFare() => run(() async {
     final km = double.tryParse(distance.text);
-    if (km == null || km <= 0) {
+    if (km == null || !km.isFinite || km <= 0) {
       setState(() => message = 'Enter a valid estimated distance.');
       return;
     }
@@ -311,7 +599,38 @@ class _CustomerHomeState extends State<CustomerHome> {
   });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    if (restoringSession) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (!loggedIn && widget.emailSignIn) {
+      return PremiumWelcome(
+        isDriver: false,
+        fields: restoreUnavailable
+            ? [
+                const Text(
+                  'Could not verify your saved session. Check your connection.',
+                ),
+                FilledButton(
+                  onPressed: restoreSession,
+                  child: const Text('Retry saved session'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    final cleared = await clearStoredSession();
+                    if (mounted) setState(() => restoreUnavailable = !cleared);
+                  },
+                  child: const Text('Forget session and sign in'),
+                ),
+              ]
+            : authForm(),
+        message: message,
+      );
+    }
+    return dashboardScaffold(context);
+  }
+
+  Widget dashboardScaffold(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const Text('Namma Ride · Customer'),
       actions: [
@@ -323,101 +642,155 @@ class _CustomerHomeState extends State<CustomerHome> {
           ),
       ],
     ),
+    bottomNavigationBar: loggedIn
+        ? SafeArea(
+            minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+            child: FilledButton(
+              onPressed: busy ? null : book,
+              child: const Text('Request demo ride'),
+            ),
+          )
+        : null,
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.all(16),
         children: [
-          if (useEmailSignIn && !loggedIn)
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Where are you going?',
-                    style: Theme.of(context).textTheme.headlineMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Sign in to book and track your rides in Madurantakam.',
-                  ),
-                ],
-              ),
-            )
-          else if (!useEmailSignIn)
+          if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
-          const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
+          const Text('Madurantakam, Tamil Nadu · Bike unavailable'),
           const SizedBox(height: 16),
-          if (!loggedIn && useEmailSignIn)
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: authForm(),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          else if (!loggedIn)
-            ...authForm()
-          else
-            ...rideDashboard(),
+          if (!loggedIn) ...authForm() else ...rideDashboard(),
           const SizedBox(height: 16),
-          Text(message, key: const Key('message')),
-          const SizedBox(height: 20),
-          const Text(
-            'No real payments or public ride operations.',
-            style: TextStyle(fontWeight: FontWeight.bold),
+          Semantics(
+            liveRegion: true,
+            child: Text(message, key: const Key('message')),
           ),
+          const SizedBox(height: 20),
+          if (loggedIn || !widget.emailSignIn)
+            Text(
+              'No real payments or public ride operations.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ),
     ),
   );
 
+  void continueFromMobile() {
+    final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.length < 10 || digits.length > 15) {
+      setState(() => message = 'Enter a valid mobile number to continue.');
+      return;
+    }
+    setState(() {
+      showEmailStep = true;
+      message = '';
+    });
+  }
+
   List<Widget> authForm() => [
-    if (!useEmailSignIn)
+    if (!widget.emailSignIn)
       TextField(
         controller: server,
         decoration: const InputDecoration(labelText: 'Private API URL'),
       ),
-    const SizedBox(height: 10),
-    TextField(
-      controller: phone,
-      keyboardType: useEmailSignIn
-          ? TextInputType.emailAddress
-          : TextInputType.phone,
-      decoration: const InputDecoration(
-        labelText: useEmailSignIn ? 'Email address' : 'Phone number',
-        prefixIcon: Icon(
-          useEmailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+    if (challengeId == null) ...[
+      if (widget.emailSignIn) ...[
+        const SizedBox(height: 10),
+        TextField(
+          controller: contactPhone,
+          keyboardType: TextInputType.phone,
+          autofillHints: const [AutofillHints.telephoneNumber],
+          enabled: !busy,
+          decoration: const InputDecoration(
+            labelText: 'Mobile number',
+            prefixIcon: Icon(Icons.phone_android_rounded),
+          ),
         ),
-      ),
-    ),
-    const SizedBox(height: 10),
-    TextField(
-      controller: name,
-      decoration: const InputDecoration(
-        labelText: 'Name (required for registration)',
-      ),
-    ),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: busy ? null : requestOtp,
-      child: const Text(
-        useEmailSignIn ? 'Email me a code' : 'Request test OTP',
-      ),
-    ),
+        const SizedBox(height: 8),
+        const Text('We send your sign-in code to your email, not SMS.'),
+      ],
+      const SizedBox(height: 10),
+      if (!widget.emailSignIn || showEmailStep)
+        TextField(
+          controller: phone,
+          keyboardType: widget.emailSignIn
+              ? TextInputType.emailAddress
+              : TextInputType.phone,
+          decoration: InputDecoration(
+            labelText: widget.emailSignIn ? 'Email address' : 'Phone number',
+            prefixIcon: Icon(
+              widget.emailSignIn ? Icons.mail_outline : Icons.phone_outlined,
+            ),
+          ),
+        ),
+      if (widget.emailSignIn && !showEmailStep) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : continueFromMobile,
+          child: const Text('Continue'),
+        ),
+      ] else if (widget.emailSignIn && !showEmailProfile) ...[
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestReturningOtp,
+          child: const Text('Email me a sign-in code'),
+        ),
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  signingUp = true;
+                  showEmailProfile = true;
+                  message = 'Enter your details to create an account.';
+                }),
+          child: const Text('Create an account'),
+        ),
+      ] else ...[
+        const SizedBox(height: 10),
+        TextField(
+          controller: name,
+          decoration: const InputDecoration(
+            labelText: 'Name (required for registration)',
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (widget.emailSignIn && signingUp)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    signingUp = false;
+                    showEmailProfile = false;
+                    message = '';
+                  }),
+            child: const Text('Back to sign in'),
+          ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : requestOtp,
+          child: Text(
+            widget.emailSignIn ? 'Email me a code' : 'Request test OTP',
+          ),
+        ),
+      ],
+      if (widget.emailSignIn) ...[
+        const SizedBox(height: 12),
+        Tooltip(
+          message: googleSignInAvailable
+              ? 'First use: sign in with email OTP, then link Google.'
+              : 'Google sign-in is not configured yet. Use email instead.',
+          child: OutlinedButton.icon(
+            onPressed: busy || !googleSignInAvailable ? null : signInWithGoogle,
+            icon: const Icon(Icons.account_circle_outlined),
+            label: const Text('Continue with Google'),
+          ),
+        ),
+      ],
+    ],
     if (challengeId != null) ...[
+      Text('Code requested for ${phone.text.trim()}'),
       const SizedBox(height: 10),
       TextField(
         controller: otp,
@@ -429,20 +802,51 @@ class _CustomerHomeState extends State<CustomerHome> {
         onPressed: busy ? null : verifyOtp,
         child: const Text('Verify and sign in'),
       ),
+      Wrap(
+        spacing: 8,
+        children: [
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    challengeId = null;
+                    otp.clear();
+                    message = 'Edit your details and request a fresh code.';
+                  }),
+            child: const Text('Edit details'),
+          ),
+          TextButton(
+            onPressed: busy
+                ? null
+                : widget.emailSignIn && !showEmailProfile
+                ? requestReturningOtp
+                : requestOtp,
+            child: const Text('Request new code'),
+          ),
+        ],
+      ),
     ],
   ];
 
   List<Widget> rideDashboard() => [
+    if (emailOtpSession && googleLinked)
+      TextButton.icon(
+        onPressed: busy ? null : unlinkGoogle,
+        icon: const Icon(Icons.link_off),
+        label: const Text('Unlink Google account'),
+      ),
+    if (emailOtpSession && googleSignInAvailable && !googleLinked)
+      OutlinedButton.icon(
+        onPressed: busy ? null : linkGoogle,
+        icon: const Icon(Icons.link),
+        label: const Text('Link Google account'),
+      ),
     Text(
       'Vanakkam, $userName!',
       style: Theme.of(context).textTheme.headlineSmall,
     ),
     const SizedBox(height: 4),
-    Text('Where to?', style: Theme.of(context).textTheme.headlineMedium),
-    const Text('Madurantakam and Cheyyur · planned service area'),
-    const SizedBox(height: 12),
-    const Text('Tap the map to select your pickup and drop-off.'),
-    const SizedBox(height: 8),
+    const SizedBox(height: 10),
     ClipRRect(
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
@@ -456,9 +860,12 @@ class _CustomerHomeState extends State<CustomerHome> {
                 pickupPoint = point;
                 dropoffPoint = null;
                 pickup.text = 'Selected pickup';
+                dropoff.clear();
+                fareEstimate = null;
               } else {
                 dropoffPoint = point;
                 dropoff.text = 'Selected drop-off';
+                fareEstimate = null;
               }
             }),
           ),
@@ -487,12 +894,26 @@ class _CustomerHomeState extends State<CustomerHome> {
         ),
       ),
     ),
+    const SizedBox(height: 10),
+    const Text('Tap the map for pickup, then drop-off.'),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(
+      onPressed: () {
+        final panel = routePanel.currentContext;
+        if (panel != null) Scrollable.ensureVisible(panel);
+        pickupFocus.requestFocus();
+      },
+      icon: const Icon(Icons.search),
+      label: const Text('Where to?'),
+    ),
     TextButton.icon(
       onPressed: busy ? null : useCurrentLocation,
       icon: const Icon(Icons.my_location),
       label: const Text('Use my location for pickup'),
     ),
     TextField(
+      key: routePanel,
+      focusNode: pickupFocus,
       controller: pickup,
       decoration: const InputDecoration(
         labelText: 'Pickup',
@@ -508,7 +929,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 20),
-    Text('Ride options', style: Theme.of(context).textTheme.titleLarge),
+    Text('2. Choose your ride', style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 8),
     TextField(
       controller: distance,
@@ -520,34 +941,29 @@ class _CustomerHomeState extends State<CustomerHome> {
       ),
     ),
     const SizedBox(height: 10),
-    DropdownButtonFormField<String>(
-      initialValue: vehicleCategory,
-      decoration: const InputDecoration(labelText: 'Vehicle category'),
-      items: const [
-        DropdownMenuItem(value: 'auto', child: Text('Auto')),
-        DropdownMenuItem(value: 'car', child: Text('Car')),
-        DropdownMenuItem(value: 'bike', child: Text('Bike · demo-only')),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        vehicleChip('auto', 'Auto', Icons.electric_rickshaw_outlined),
+        vehicleChip('car', 'Cab', Icons.local_taxi_outlined),
       ],
-      onChanged: busy
-          ? null
-          : (value) => setState(() {
-              vehicleCategory = value ?? 'auto';
-              fareEstimate = null;
-            }),
     ),
-    TextButton(
+    OutlinedButton.icon(
       onPressed: busy ? null : estimateFare,
-      child: Text(
-        fareEstimate == null
-            ? 'Get server fare estimate'
-            : 'Estimated fare ₹$fareEstimate',
+      icon: const Icon(Icons.calculate_outlined),
+      label: Text(fareEstimate == null ? 'Get fare estimate' : 'Recalculate'),
+    ),
+    if (fareEstimate != null)
+      Card(
+        child: ListTile(
+          leading: const Icon(Icons.receipt_long_outlined),
+          title: Text('Estimated fare ₹$fareEstimate'),
+          subtitle: Text(
+            '${vehicleCategory.toUpperCase()} · ${distance.text.trim()} km · Demo only',
+          ),
+        ),
       ),
-    ),
-    const SizedBox(height: 10),
-    FilledButton(
-      onPressed: busy ? null : book,
-      child: const Text('Request demo ride'),
-    ),
     const SizedBox(height: 20),
     Text('Your rides', style: Theme.of(context).textTheme.titleLarge),
     if (rides.isEmpty) const Text('Your ride requests will appear here.'),
@@ -557,6 +973,21 @@ class _CustomerHomeState extends State<CustomerHome> {
     ),
     ...rides.map(rideCard),
   ];
+
+  Widget vehicleChip(String value, String label, IconData icon) => ChoiceChip(
+    avatar: Icon(icon),
+    label: Text(label),
+    selected: vehicleCategory == value,
+    onSelected: busy
+        ? null
+        : (selected) {
+            if (!selected) return;
+            setState(() {
+              vehicleCategory = value;
+              fareEstimate = null;
+            });
+          },
+  );
 
   Widget rideCard(Map<String, dynamic> ride) {
     final driver = ride['driver'] as Map<String, dynamic>?;

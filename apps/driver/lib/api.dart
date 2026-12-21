@@ -5,26 +5,75 @@ import 'package:http/http.dart' as http;
 const useEmailSignIn = bool.fromEnvironment('EMAIL_SIGN_IN');
 
 class ApiException implements Exception {
-  ApiException(this.message);
+  ApiException(this.message, {this.statusCode});
   final String message;
+  final int? statusCode;
 }
 
 class DriverApi {
-  DriverApi(this.baseUrl, this.client);
+  DriverApi(this.baseUrl, this.client, {this.emailSignIn = useEmailSignIn});
+  final bool emailSignIn;
   final String baseUrl;
   final http.Client client;
   String? token;
   String get base => baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  Future<void> logout() async {
+    try {
+      await _send('POST', '/api/v1/auth/logout', auth: true);
+    } finally {
+      token = null;
+    }
+  }
+
+  Future<Map<String, dynamic>> googleLogin(String idToken) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/google/login',
+      body: {'id_token': idToken, 'role': 'driver'},
+    );
+    token = result['access_token'] as String;
+    return result as Map<String, dynamic>;
+  }
+
+  Future<void> linkGoogle(String idToken) async {
+    await _send(
+      'POST',
+      '/api/v1/auth/google/link',
+      auth: true,
+      body: {'id_token': idToken},
+    );
+  }
+
+  Future<void> unlinkGoogle() async {
+    await _send('POST', '/api/v1/auth/google/unlink', auth: true);
+  }
+
+  Future<Map<String, dynamic>> requestReturningCode(String email) async {
+    final result = await _send(
+      'POST',
+      '/api/v1/auth/email/sign-in/request',
+      body: {'email': email, 'role': 'driver'},
+    );
+    return result as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> readSession() async {
+    final result = await _send('GET', '/api/v1/auth/session', auth: true);
+    return result as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> requestOtp(
     String phone,
     String name,
-    String vehicle,
-  ) async => (await _send(
+    String vehicle, {
+    String? contactPhone,
+  }) async => (await _send(
     'POST',
-    useEmailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
+    emailSignIn ? '/api/v1/auth/email/request' : '/api/v1/auth/otp/request',
     body: {
-      useEmailSignIn ? 'email' : 'phone': phone,
+      emailSignIn ? 'email' : 'phone': phone,
+      if (emailSignIn && contactPhone != null) 'contact_phone': contactPhone,
       'role': 'driver',
       'display_name': name,
       'vehicle_number': vehicle,
@@ -37,10 +86,10 @@ class DriverApi {
   ) async {
     final result = await _send(
       'POST',
-      useEmailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
+      emailSignIn ? '/api/v1/auth/email/verify' : '/api/v1/auth/otp/verify',
       body: {
         'challenge_id': challengeId,
-        useEmailSignIn ? 'email' : 'phone': phone,
+        emailSignIn ? 'email' : 'phone': phone,
         'otp': otp,
       },
     );
@@ -122,12 +171,21 @@ class DriverApi {
     final response = await http.Response.fromStream(
       await client.send(request).timeout(const Duration(seconds: 10)),
     );
-    final decoded = response.body.isEmpty ? null : jsonDecode(response.body);
+    dynamic decoded;
+    try {
+      decoded = response.body.isEmpty ? null : jsonDecode(response.body);
+    } on FormatException {
+      throw ApiException(
+        'Unexpected server response (HTTP ${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         decoded is Map
             ? decoded['detail']?.toString() ?? 'Request failed'
             : 'Request failed (${response.statusCode})',
+        statusCode: response.statusCode,
       );
     }
     return decoded;

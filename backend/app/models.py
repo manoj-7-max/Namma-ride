@@ -40,6 +40,11 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str | None] = mapped_column(String(13), unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(254), unique=True)
+    google_subject: Mapped[str | None] = mapped_column(String(255), unique=True)
+    google_session_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
+    contact_phone: Mapped[str | None] = mapped_column(String(13))
     display_name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10), index=True)
     driver_approved: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -59,6 +64,7 @@ class OTPChallenge(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     phone: Mapped[str | None] = mapped_column(String(13), index=True)
     email: Mapped[str | None] = mapped_column(String(254), index=True)
+    contact_phone: Mapped[str | None] = mapped_column(String(13))
     role: Mapped[str] = mapped_column(String(10))
     display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     vehicle_number: Mapped[str | None] = mapped_column(String(20), nullable=True)
@@ -129,7 +135,7 @@ class Ride(Base):
     payment_status: Mapped[str] = mapped_column(String(10), default="disabled")
     customer_rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
     customer_feedback: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    status: Mapped[str] = mapped_column(String(12), default="requested", index=True)
+    status: Mapped[str] = mapped_column(String(24), default="requested", index=True)
     cancellation_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -210,3 +216,9 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(), server_default=func.now(), index=True
     )
+
+
+class RevokedSession(Base):
+    __tablename__ = "revoked_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(), index=True)

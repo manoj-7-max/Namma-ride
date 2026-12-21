@@ -4,6 +4,8 @@ from cryptography.fernet import Fernet
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.service_area import parse_service_area
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -20,6 +22,8 @@ class Settings(BaseSettings):
     pilot_otp_admin_api_key: SecretStr = Field(min_length=32)
     pilot_otp_encryption_key: SecretStr = Field(min_length=44, max_length=44)
     expose_test_otp: bool = False
+    google_server_client_id: str = ""
+    google_session_generation: str = "1"
     smtp_host: str = ""
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")
@@ -27,12 +31,28 @@ class Settings(BaseSettings):
     otp_request_limit: int = Field(default=5, ge=1, le=20)
     otp_request_window_seconds: int = Field(default=900, ge=60, le=3600)
     jwt_ttl_minutes: int = Field(default=720, ge=15, le=1440)
+    pilot_service_area: str = ""
     matching_radius_km: float = Field(default=8.0, gt=0, le=25)
     location_max_age_seconds: int = Field(default=120, ge=30, le=600)
     location_max_accuracy_m: float = Field(default=100.0, gt=0, le=500)
     location_min_interval_seconds: int = Field(default=5, ge=1, le=60)
     dispatch_offer_seconds: int = Field(default=30, ge=10, le=120)
+    fare_auto_base_paise: int = Field(default=5000, ge=1, le=100000)
+    fare_auto_included_tenths_km: int = Field(default=18, ge=0, le=1000)
+    fare_auto_per_km_paise: int = Field(default=2500, ge=0, le=100000)
+    fare_car_base_paise: int = Field(default=9000, ge=1, le=100000)
+    fare_car_included_tenths_km: int = Field(default=10, ge=0, le=1000)
+    fare_car_per_km_paise: int = Field(default=3000, ge=0, le=100000)
+    fare_bike_base_paise: int = Field(default=3000, ge=1, le=100000)
+    fare_bike_included_tenths_km: int = Field(default=10, ge=0, le=1000)
+    fare_bike_per_km_paise: int = Field(default=1000, ge=0, le=100000)
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    @field_validator("pilot_service_area")
+    @classmethod
+    def validate_service_area(cls, value: str) -> str:
+        parse_service_area(value)
+        return value.strip()
 
     @field_validator(
         "db_password",

@@ -1,6 +1,6 @@
-# Namma Ride — Private Pilot
+# Namma Ride — Madurantakam release candidate
 
-Private-pilot platform for up to **100 customers and 10 drivers in Madurantakam, Tamil Nadu**. Phase 3 adds foreground live location, nearby-driver matching, persisted dispatch/events, customer tracking and automated pilot APK builds. **Payments and public operations remain disabled; Bike Taxi is demo-only.**
+Customer and driver registration have no fixed count limits. Drivers need approval. Auto and Car use configurable distance-based fare estimates. Bike bookings, payments and public operations are disabled. Leave Google credentials unset. See [release gates](docs/RELEASE.md) before deployment.
 
 ## Components
 
@@ -31,7 +31,7 @@ cd apps/customer # or apps/driver
 flutter pub get
 flutter analyze
 flutter test
-flutter run --flavor pilot --dart-define=API_BASE_URL=http://10.0.2.2:8000
+flutter run --flavor pilot --dart-define=EMAIL_SIGN_IN=true --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
 
 The Customer app supports map taps and current-location pickup. The Driver app shares location only after explicit foreground permission while the user is online and the app is running. Going offline stops its timer and sends an unavailable state. There is no background-location permission or hidden tracking.
