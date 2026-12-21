@@ -8,7 +8,7 @@ from app.auth import utc_now
 from app.config import get_settings
 from app.models import DriverLocation, Ride, RideDispatch, RideEvent, User
 from app.schemas import DriverLocationOut, DriverOut, RideOut
-from app.service_area import point_allowed, ride_allowed
+from app.service_area import pickup_allowed, ride_allowed
 
 
 def fare_for(distance_tenths_km: int, vehicle_category: str = "auto") -> int:
@@ -50,7 +50,12 @@ def current_driver_candidates(
     db: Session, latitude: float, longitude: float, vehicle_category: str = "auto"
 ):
     settings = get_settings()
-    if not point_allowed(settings.pilot_service_area, latitude, longitude):
+    if not pickup_allowed(
+        settings.pilot_service_area,
+        latitude,
+        longitude,
+        settings.pilot_return_pickup_area,
+    ):
         return []
     cutoff = utc_now() - timedelta(seconds=settings.location_max_age_seconds)
     statement = (
@@ -91,8 +96,11 @@ def current_driver_candidates(
         )
         for location, user in rows
         if user.id not in busy_driver_ids
-        and point_allowed(
-            settings.pilot_service_area, location.latitude, location.longitude
+        and pickup_allowed(
+            settings.pilot_service_area,
+            location.latitude,
+            location.longitude,
+            settings.pilot_return_pickup_area,
         )
     ]
     return sorted(
@@ -116,6 +124,8 @@ def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
         ride.pickup_longitude,
         ride.dropoff_latitude,
         ride.dropoff_longitude,
+        pickup_only=get_settings().pilot_pickup_only,
+        return_config=get_settings().pilot_return_pickup_area,
     ):
         ride.status = "no_driver_available"
         add_event(db, ride, "outside_pilot_service_area")

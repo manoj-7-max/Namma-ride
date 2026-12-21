@@ -47,6 +47,10 @@ void main() {
       }
       if (request.url.path == '/api/v1/places/search') {
         final pickup = request.url.queryParameters['q'] == 'Bus Stand';
+        expect(
+          request.url.queryParameters['selection'],
+          pickup ? 'pickup' : 'dropoff',
+        );
         return http.Response(
           jsonEncode({
             'places': [

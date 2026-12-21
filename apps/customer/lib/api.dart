@@ -148,12 +148,15 @@ class CustomerApi {
     },
   )) as Map<String, dynamic>;
 
-  Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
+  Future<List<Map<String, dynamic>>> searchPlaces(
+    String query, {
+    bool dropoff = false,
+  }) async {
     final data = await _send(
       'GET',
       Uri(
         path: '/api/v1/places/search',
-        queryParameters: {'q': query},
+        queryParameters: {'q': query, 'selection': dropoff ? 'dropoff' : 'pickup'},
       ).toString(),
       authenticated: true,
     );

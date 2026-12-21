@@ -73,7 +73,7 @@ def test_missing_provider_returns_empty_for_unmatched_search(catalog):
 def test_provider_outage_preserves_exact_curated_alias(catalog, monkeypatch):
     monkeypatch.setattr(get_settings(), "place_photon_base_url", "http://photon:2322")
 
-    def failed(*args):
+    def failed(*args, **kwargs):
         raise HTTPException(503, "Search unavailable")
 
     monkeypatch.setattr("app.routers.locations.search_places", failed)
@@ -89,7 +89,7 @@ def test_provider_merge_deduplicates_alias_at_same_pin(catalog, monkeypatch):
     monkeypatch.setattr(get_settings(), "place_photon_base_url", "http://photon:2322")
     monkeypatch.setattr(
         "app.routers.locations.search_places",
-        lambda *args: [
+        lambda *args, **kwargs: [
             {
                 "label": "Sample Metal Works, Sample Town",
                 "latitude": 12.51001,

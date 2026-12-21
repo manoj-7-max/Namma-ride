@@ -20,7 +20,7 @@ from app.schemas import (
     RoadRouteQuoteOut,
     RoadRouteQuoteRequest,
 )
-from app.service_area import point_allowed, ride_allowed
+from app.service_area import pickup_allowed, ride_allowed
 from app.services import (
     add_event,
     expire_and_retry,
@@ -33,12 +33,25 @@ router = APIRouter(prefix="/api/v1", tags=["rides"])
 
 
 def in_pilot_area(ride: Ride | RideCreate) -> bool:
+    settings = get_settings()
     return ride.vehicle_category != "bike" and ride_allowed(
-        get_settings().pilot_service_area,
+        settings.pilot_service_area,
         ride.pickup_latitude,
         ride.pickup_longitude,
         ride.dropoff_latitude,
         ride.dropoff_longitude,
+        pickup_only=settings.pilot_pickup_only,
+        return_config=settings.pilot_return_pickup_area,
+    )
+
+
+def area_message() -> str:
+    if get_settings().pilot_return_pickup_area:
+        return "Choose a pickup in the service district, or an approved return pickup ending inside it."
+    return (
+        "Pickup must be inside the service area; select a valid drop-off."
+        if get_settings().pilot_pickup_only
+        else "Pickup and drop-off must be inside the pilot service area"
     )
 
 
@@ -53,8 +66,11 @@ def driver_in_pilot_area(db: Session, driver_id: int) -> bool:
         and location.captured_at
         >= utc_now() - timedelta(seconds=settings.location_max_age_seconds)
         and location.accuracy_m <= settings.location_max_accuracy_m
-        and point_allowed(
-            settings.pilot_service_area, location.latitude, location.longitude
+        and pickup_allowed(
+            settings.pilot_service_area,
+            location.latitude,
+            location.longitude,
+            settings.pilot_return_pickup_area,
         )
     )
 
@@ -88,10 +104,13 @@ def quote_road_route(
         payload.dropoff_latitude,
         payload.dropoff_longitude,
     )
-    if not ride_allowed(settings.pilot_service_area, *points):
-        raise HTTPException(
-            422, "Pickup and drop-off must be inside the pilot service area"
-        )
+    if not ride_allowed(
+        settings.pilot_service_area,
+        *points,
+        pickup_only=settings.pilot_pickup_only,
+        return_config=settings.pilot_return_pickup_area,
+    ):
+        raise HTTPException(422, area_message())
     route = road_route(settings.route_osrm_base_url, *points)
     return RoadRouteQuoteOut(
         distance_km=route.distance_km,
@@ -127,9 +146,7 @@ def create_ride(
     if payload.vehicle_category == "bike":
         raise HTTPException(422, "Bike booking is disabled")
     if not in_pilot_area(payload):
-        raise HTTPException(
-            422, "Pickup and drop-off must be inside the pilot service area"
-        )
+        raise HTTPException(422, area_message())
     settings = get_settings()
     if settings.route_osrm_base_url or payload.route_required:
         points = (

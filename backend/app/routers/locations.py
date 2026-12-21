@@ -18,7 +18,7 @@ from app.schemas import (
     NearbyDriverSummary,
     PlaceSearchOut,
 )
-from app.service_area import point_allowed
+from app.service_area import pickup_allowed
 from app.services import current_driver_candidates
 
 router = APIRouter(prefix="/api/v1", tags=["locations"])
@@ -39,8 +39,11 @@ def update_driver_location(
         raise HTTPException(422, "Location timestamp is in the future")
     if payload.accuracy_m > settings.location_max_accuracy_m:
         raise HTTPException(422, "Location accuracy is insufficient")
-    available_in_area = payload.available and point_allowed(
-        settings.pilot_service_area, payload.latitude, payload.longitude
+    available_in_area = payload.available and pickup_allowed(
+        settings.pilot_service_area,
+        payload.latitude,
+        payload.longitude,
+        settings.pilot_return_pickup_area,
     )
     location = db.get(DriverLocation, principal.user.id)
     if (
@@ -101,20 +104,30 @@ def assigned_driver_location(
 @router.get("/places/search", response_model=PlaceSearchOut)
 def find_places(
     q: str = Query(min_length=3, max_length=100),
+    selection: Literal["pickup", "dropoff"] = "pickup",
     _: Principal = Depends(require_role("customer")),
 ):
     q = q.strip()
     if len(q) < 3 or any(ord(char) < 32 for char in q):
         raise HTTPException(422, "Enter at least three characters for place search.")
     settings = get_settings()
+    allow_outside = settings.pilot_pickup_only and selection == "dropoff"
     local = search_catalog(
-        settings.pilot_poi_catalog_json, settings.pilot_service_area, q
+        settings.pilot_poi_catalog_json,
+        settings.pilot_service_area,
+        q,
+        allow_outside=allow_outside,
+        return_config=settings.pilot_return_pickup_area,
     )
     if len(local) >= 5 or not settings.place_photon_base_url:
         return PlaceSearchOut(places=merge_places(local, []))
     try:
         external = search_places(
-            settings.place_photon_base_url, settings.pilot_service_area, q
+            settings.place_photon_base_url,
+            settings.pilot_service_area,
+            q,
+            allow_outside=allow_outside,
+            return_config=settings.pilot_return_pickup_area,
         )
     except HTTPException as exc:
         if not local or exc.status_code != 503:

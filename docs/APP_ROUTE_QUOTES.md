@@ -73,3 +73,33 @@ aliases, and tolerate one small edit in a longer search word. Results merge
 with configured Photon when available without repeating nearby same-name
 results. Local search still works by itself; if no place matches, users can
 pin a point on the map. This setting does not configure road routing.
+
+## District pickups and a named return exception
+
+The Customer app sends `selection=pickup|dropoff` for place suggestions. With
+`PILOT_PICKUP_ONLY=true`, a pickup inside the primary polygon can have a
+drop-off outside it, subject to the existing road-distance, service and vehicle
+checks. Normal pickups outside remain blocked. Set `PILOT_RETURN_PICKUP_AREA`
+only to a separately verified polygon if a named adjacent locality needs a
+return option: its outside pickups are valid only to a destination inside
+the primary district. This does not open the adjacent district. Search uses
+location coordinates, not "Chennai" in a name or postal address. A driver can
+finish an accepted outbound ride after leaving the pickup area, but cannot
+receive ordinary new pickups outside the configured areas.
+
+The requested rollout policy is Chengalpattu district as primary, with the
+verified Ullavoor jurisdiction as the return-only exception. Official references:
+[Chengalpattu district map](https://chengalpattu.nic.in/about-district/chengalpattu-district-map/),
+[Palur in the Chengalpattu revenue village list](https://chengalpattu.nic.in/administrative-setup/revenue-administration/),
+and [Tamil Nadu village LGD list](https://www.tnrd.tn.gov.in/pdf/village_eng.pdf)
+(Ullavoor, Walajabad, Kancheepuram, LGD 224518). No unverified circle, buffer,
+or coordinates are included. These references identify the jurisdictions;
+verify licensed, current boundary geometry before activating either.
+
+Use geometry-only WGS84 GeoJSON (longitude first, latitude second), one
+Polygon or MultiPolygon per setting, at most 120 KB each. Preserve holes and
+validate both geometries; don't silently simplify across shared village or
+district edges. The exception only works with polygon-based pickup-only mode
+and an operator-configured road provider. Test both directions and nearby
+non-exception pins from the signed staging APK; the code tests are synthetic,
+not evidence of local coverage or service permission.
