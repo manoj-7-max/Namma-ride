@@ -127,8 +127,11 @@ def check_stale_category():
     ready = Event()
     changed = Event()
     with Session(engine) as db:
-        customer = User(display_name="Race customer", role="customer")
+        customer = User(
+            phone="+919000000005", display_name="Race customer", role="customer"
+        )
         driver = User(
+            phone="+919000000006",
             display_name="Race driver",
             role="driver",
             driver_approved=True,
