@@ -30,7 +30,7 @@ router = APIRouter(prefix="/api/v1", tags=["rides"])
 
 
 def in_pilot_area(ride: Ride | RideCreate) -> bool:
-    return ride_allowed(
+    return ride.vehicle_category != "bike" and ride_allowed(
         get_settings().pilot_service_area,
         ride.pickup_latitude,
         ride.pickup_longitude,
@@ -85,6 +85,8 @@ def create_ride(
     principal: Principal = Depends(require_role("customer")),
     db: Session = Depends(get_db),
 ):
+    if payload.vehicle_category == "bike":
+        raise HTTPException(422, "Bike booking is disabled")
     if not in_pilot_area(payload):
         raise HTTPException(
             422, "Pickup and drop-off must be inside the pilot service area"
@@ -275,6 +277,15 @@ def accept_ride(
         dispatch is None or dispatch.expires_at <= utc_now()
     ):
         raise HTTPException(409, "Dispatch offer expired or was not assigned to driver")
+    # A ride lock alone cannot protect one driver claiming two different rides.
+    db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
+    if db.scalar(
+        select(Ride.id).where(
+            Ride.driver_id == principal.user.id,
+            Ride.status.in_(("accepted", "arrived", "started")),
+        )
+    ):
+        raise HTTPException(409, "Driver already has an active ride")
     ride.driver_id = principal.user.id
     ride.status = "accepted"
     if dispatch:
@@ -297,7 +308,7 @@ def reject_ride(
     principal: Principal = Depends(approved_driver),
     db: Session = Depends(get_db),
 ):
-    ride = db.get(Ride, ride_id)
+    ride = db.scalar(select(Ride).where(Ride.id == ride_id).with_for_update())
     if ride is None or ride.status not in {"requested", "matching"}:
         raise HTTPException(409, "Ride is no longer available")
     dispatch = db.scalar(
@@ -314,13 +325,14 @@ def reject_ride(
         add_event(db, ride, "driver_rejected")
     db.add(RideRejection(ride_id=ride_id, driver_id=principal.user.id))
     try:
+        db.flush()
+        if dispatch:
+            offer_next_driver(db, ride)
         db.commit()
     except IntegrityError:
         db.rollback()
         return None
-    if dispatch:
-        offer_next_driver(db, ride)
-        db.commit()
+
     return None
 
 
@@ -331,7 +343,7 @@ def update_status(
     principal: Principal = Depends(require_role("customer", "driver", "admin")),
     db: Session = Depends(get_db),
 ):
-    ride = db.get(Ride, ride_id)
+    ride = db.scalar(select(Ride).where(Ride.id == ride_id).with_for_update())
     if ride is None:
         raise HTTPException(404, "Ride not found")
     if payload.status == "cancelled":
@@ -350,6 +362,11 @@ def update_status(
             customer_allowed or driver_allowed or principal.role == "admin"
         ) or ride.status in {"completed", "cancelled"}:
             raise HTTPException(409, "Ride cannot be cancelled in its current state")
+        db.execute(
+            update(RideDispatch)
+            .where(RideDispatch.ride_id == ride.id, RideDispatch.status == "offered")
+            .values(status="expired")
+        )
         ride.status = "cancelled"
         ride.cancellation_reason = payload.cancellation_reason or "Cancelled by user"
     else:

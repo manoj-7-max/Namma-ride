@@ -46,9 +46,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * earth_radius_km * asin(sqrt(value))
 
 
-def current_driver_candidates(
-    db: Session, latitude: float, longitude: float, *, lock: bool = False
-):
+def current_driver_candidates(db: Session, latitude: float, longitude: float):
     settings = get_settings()
     if not point_allowed(settings.pilot_service_area, latitude, longitude):
         return []
@@ -65,8 +63,6 @@ def current_driver_candidates(
             DriverLocation.accuracy_m <= settings.location_max_accuracy_m,
         )
     )
-    if lock:
-        statement = statement.with_for_update(skip_locked=True)
     rows = db.execute(statement).all()
     busy_driver_ids = set(
         db.scalars(
@@ -111,7 +107,7 @@ def add_event(db: Session, ride: Ride, event_type: str, detail: str | None = Non
 
 
 def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
-    if not ride_allowed(
+    if ride.vehicle_category == "bike" or not ride_allowed(
         get_settings().pilot_service_area,
         ride.pickup_latitude,
         ride.pickup_longitude,
@@ -128,10 +124,43 @@ def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
             select(RideDispatch.driver_id).where(RideDispatch.ride_id == ride.id)
         )
     )
-    for _, driver, distance in current_driver_candidates(
-        db, ride.pickup_latitude, ride.pickup_longitude, lock=True
+    for fix, driver, distance in current_driver_candidates(
+        db, ride.pickup_latitude, ride.pickup_longitude
     ):
         if driver.id in already_tried:
+            continue
+        # Lock only the selected candidate. Locking the entire fleet makes
+        # concurrent bookings see no available drivers. Recheck after locking.
+        locked = db.scalar(
+            select(User.id)
+            .join(DriverLocation, DriverLocation.driver_id == User.id)
+            .where(
+                User.id == driver.id,
+                User.driver_approved,
+                User.is_active,
+                ~User.driver_suspended,
+                DriverLocation.available,
+                DriverLocation.updated_at == fix.updated_at,
+                DriverLocation.captured_at == fix.captured_at,
+            )
+            .with_for_update(skip_locked=True)
+        )
+        if (
+            not locked
+            or db.scalar(
+                select(RideDispatch.id).where(
+                    RideDispatch.driver_id == driver.id,
+                    RideDispatch.status == "offered",
+                    RideDispatch.expires_at > utc_now(),
+                )
+            )
+            or db.scalar(
+                select(Ride.id).where(
+                    Ride.driver_id == driver.id,
+                    Ride.status.in_(("accepted", "arrived", "started")),
+                )
+            )
+        ):
             continue
         dispatch = RideDispatch(
             ride_id=ride.id,
@@ -159,6 +188,16 @@ def expire_and_retry(db: Session, ride: Ride):
         .order_by(RideDispatch.id.desc())
     )
     if active and active.expires_at <= utc_now():
+        # Serialize retries with acceptance, rejection and cancellation.
+        if not db.scalar(
+            select(Ride.id)
+            .where(Ride.id == ride.id, Ride.status == "matching")
+            .with_for_update(skip_locked=True)
+        ):
+            return
+        db.refresh(active)
+        if active.status != "offered":
+            return
         active.status = "expired"
         add_event(db, ride, "offer_expired")
         offer_next_driver(db, ride)

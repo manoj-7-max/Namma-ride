@@ -55,6 +55,13 @@ jobs:
       - name: Name APK and create checksum
         run: |
           cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Customer.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs NammaRide-Customer.apk
+          "$tools/aapt" dump badging NammaRide-Customer.apk > badging.txt
+          grep -F "package: name='in.nammaride.namma_ride_customer.pilot' versionCode='7' versionName='0.4.2'" badging.txt
+          grep -E '^application:|^uses-permission:' badging.txt
+          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION' badging.txt; then exit 1; fi
+          echo "Testing only. Debug certificate, no production upgrade guarantee." >> "$GITHUB_STEP_SUMMARY"
           sha256sum NammaRide-Customer.apk > NammaRide-Customer.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -94,6 +101,13 @@ jobs:
       - name: Name APK and create checksum
         run: |
           cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Driver.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs NammaRide-Driver.apk
+          "$tools/aapt" dump badging NammaRide-Driver.apk > badging.txt
+          grep -F "package: name='in.nammaride.namma_ride_driver.pilot' versionCode='7' versionName='0.4.2'" badging.txt
+          grep -E '^application:|^uses-permission:' badging.txt
+          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION' badging.txt; then exit 1; fi
+          echo "Testing only. Debug certificate, no production upgrade guarantee." >> "$GITHUB_STEP_SUMMARY"
           sha256sum NammaRide-Driver.apk > NammaRide-Driver.apk.sha256
       - uses: actions/upload-artifact@v4
         with:

@@ -646,7 +646,7 @@ class _CustomerHomeState extends State<CustomerHome> {
         children: [
           if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
-          const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
+          const Text('Madurantakam, Tamil Nadu · Bike unavailable'),
           const SizedBox(height: 16),
           if (!loggedIn) ...authForm() else ...rideDashboard(),
           const SizedBox(height: 16),
@@ -935,7 +935,6 @@ class _CustomerHomeState extends State<CustomerHome> {
       children: [
         vehicleChip('auto', 'Auto', Icons.electric_rickshaw_outlined),
         vehicleChip('car', 'Cab', Icons.local_taxi_outlined),
-        vehicleChip('bike', 'Bike · demo', Icons.two_wheeler_outlined),
       ],
     ),
     OutlinedButton.icon(

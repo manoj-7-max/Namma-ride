@@ -253,3 +253,47 @@ def test_expired_offer_retries_next_nearest_driver():
     assert client.get("/api/v1/driver/requests", headers=bearer(first)).json() == []
     retried = client.get("/api/v1/driver/requests", headers=bearer(second)).json()
     assert [item["id"] for item in retried] == [ride["id"]]
+
+
+def test_cancel_releases_driver_and_bike_cannot_book():
+    customer = register("customer", "9876543220", "Vani")
+    driver = register("driver", "9876543221", "Arun", "TN19EF1111")
+    approve(driver)
+    assert (
+        client.put(
+            "/api/v1/driver/location", headers=bearer(driver), json=location()
+        ).status_code
+        == 200
+    )
+    payload = dict(
+        pickup="Pickup",
+        dropoff="Dropoff",
+        estimated_distance_km=2,
+        pickup_latitude=12.508,
+        pickup_longitude=79.884,
+        dropoff_latitude=12.51,
+        dropoff_longitude=79.89,
+    )
+    for vehicle in ("bike", "auto", "car"):
+        response = client.post(
+            "/api/v1/rides",
+            headers=bearer(customer),
+            json={**payload, "vehicle_category": vehicle},
+        )
+        if vehicle == "bike":
+            assert response.status_code == 422
+            continue
+        assert response.status_code == 201
+        assert response.json()["status"] == "matching"
+        ride_id = response.json()["id"]
+        assert (
+            client.patch(
+                f"/api/v1/rides/{ride_id}/status",
+                headers=bearer(customer),
+                json={"status": "cancelled"},
+            ).status_code
+            == 200
+        )
+        assert (
+            client.get("/api/v1/driver/requests", headers=bearer(driver)).json() == []
+        )

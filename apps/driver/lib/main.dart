@@ -632,7 +632,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         children: [
           if (!widget.emailSignIn)
             const Chip(label: Text('PRIVATE TEST · PHASE 3')),
-          const Text('Madurantakam, Tamil Nadu · Bike Taxi demo-only'),
+          const Text('Madurantakam, Tamil Nadu · Bike unavailable'),
           const SizedBox(height: 16),
           if (!loggedIn) ...authForm() else ...driverDashboard(),
           const SizedBox(height: 16),
