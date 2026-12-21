@@ -35,6 +35,10 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('customer', 'driver')", name="valid_user_role"),
+        CheckConstraint(
+            "vehicle_category IS NULL OR vehicle_category IN ('auto','car')",
+            name="valid_driver_vehicle_category",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -44,6 +48,7 @@ class User(Base):
     google_session_version: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0"
     )
+    vehicle_category: Mapped[str | None] = mapped_column(String(4), nullable=True)
     contact_phone: Mapped[str | None] = mapped_column(String(13))
     display_name: Mapped[str] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(10), index=True)

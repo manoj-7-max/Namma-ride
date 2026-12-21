@@ -46,7 +46,9 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * earth_radius_km * asin(sqrt(value))
 
 
-def current_driver_candidates(db: Session, latitude: float, longitude: float):
+def current_driver_candidates(
+    db: Session, latitude: float, longitude: float, vehicle_category: str = "auto"
+):
     settings = get_settings()
     if not point_allowed(settings.pilot_service_area, latitude, longitude):
         return []
@@ -56,6 +58,7 @@ def current_driver_candidates(db: Session, latitude: float, longitude: float):
         .join(User, User.id == DriverLocation.driver_id)
         .where(
             User.driver_approved.is_(True),
+            User.vehicle_category == vehicle_category,
             User.is_active.is_(True),
             User.driver_suspended.is_(False),
             DriverLocation.available.is_(True),
@@ -125,7 +128,7 @@ def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
         )
     )
     for fix, driver, distance in current_driver_candidates(
-        db, ride.pickup_latitude, ride.pickup_longitude
+        db, ride.pickup_latitude, ride.pickup_longitude, ride.vehicle_category
     ):
         if driver.id in already_tried:
             continue
@@ -137,6 +140,7 @@ def offer_next_driver(db: Session, ride: Ride) -> RideDispatch | None:
             .where(
                 User.id == driver.id,
                 User.driver_approved,
+                User.vehicle_category == ride.vehicle_category,
                 User.is_active,
                 ~User.driver_suspended,
                 DriverLocation.available,
@@ -211,6 +215,7 @@ def ride_out(ride: Ride, *, include_location: bool = True) -> RideOut:
             display_name=ride.driver.display_name,
             phone=ride.driver.phone,
             vehicle_number=ride.driver.vehicle_number,
+            vehicle_category=ride.driver.vehicle_category,
             approved=ride.driver.driver_approved,
             suspended=ride.driver.driver_suspended,
         )

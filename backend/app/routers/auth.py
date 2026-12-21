@@ -41,6 +41,7 @@ def user_out(user: User) -> UserOut:
         role=user.role,
         driver_approved=user.driver_approved,
         vehicle_number=user.vehicle_number,
+        vehicle_category=user.vehicle_category,
         is_active=user.is_active,
         driver_suspended=user.driver_suspended,
         google_linked=user.google_subject is not None,

@@ -73,7 +73,7 @@ def test_driver_approval_and_complete_lifecycle():
     approved = client.patch(
         f"/api/v1/admin/drivers/{driver['user']['id']}/approval",
         headers=admin_headers(),
-        json={"approved": True},
+        json={"approved": True, "vehicle_category": "auto", "vehicle_verified": True},
     )
     assert approved.status_code == 200 and approved.json()["approved"] is True
     booked = client.post(
@@ -130,7 +130,7 @@ def test_reject_hides_request_and_customer_can_cancel():
     client.patch(
         f"/api/v1/admin/drivers/{driver['user']['id']}/approval",
         headers=admin_headers(),
-        json={"approved": True},
+        json={"approved": True, "vehicle_category": "auto", "vehicle_verified": True},
     )
     ride = client.post(
         "/api/v1/rides",

@@ -77,7 +77,7 @@ def test_outside_driver_is_not_available_and_outside_search_empty(boundary):
     response = client.patch(
         f"/api/v1/admin/drivers/{driver['user']['id']}/approval",
         headers=admin,
-        json={"approved": True},
+        json={"approved": True, "vehicle_category": "auto", "vehicle_verified": True},
     )
     assert response.status_code == 200, response.text
     response = client.put(
@@ -111,7 +111,11 @@ def test_driver_leaving_area_cannot_accept_existing_offer(boundary):
         client.patch(
             f"/api/v1/admin/drivers/{driver['user']['id']}/approval",
             headers=admin_headers(),
-            json={"approved": True},
+            json={
+                "approved": True,
+                "vehicle_category": "auto",
+                "vehicle_verified": True,
+            },
         ).status_code
         == 200
     )
