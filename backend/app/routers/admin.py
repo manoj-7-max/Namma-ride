@@ -14,6 +14,7 @@ from app.models import (
     PilotOTPDelivery,
     PilotOTPRecipient,
     Ride,
+    RideDispatch,
     RideEvent,
     User,
 )
@@ -173,6 +174,7 @@ def drivers(
             display_name=user.display_name,
             phone=user.contact_phone or user.phone,
             vehicle_number=user.vehicle_number,
+            vehicle_category=user.vehicle_category,
             approved=user.driver_approved,
             suspended=user.driver_suspended,
         )
@@ -189,9 +191,48 @@ def approve_driver(
     _: Principal = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    driver = db.get(User, driver_id)
+    driver = db.scalar(
+        select(User)
+        .where(User.id == driver_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if driver is None or driver.role != "driver":
         raise HTTPException(404, "Driver not found")
+    if payload.vehicle_category is not None:
+        if not payload.vehicle_verified:
+            raise HTTPException(
+                422, "Confirm vehicle documents and category verification"
+            )
+        if payload.vehicle_category != driver.vehicle_category:
+            if db.scalar(
+                select(Ride.id).where(
+                    Ride.driver_id == driver.id,
+                    Ride.status.in_(("accepted", "arrived", "started")),
+                )
+            ) or db.scalar(
+                select(RideDispatch.id).where(
+                    RideDispatch.driver_id == driver.id,
+                    RideDispatch.status == "offered",
+                    RideDispatch.expires_at > utc_now(),
+                )
+            ):
+                raise HTTPException(
+                    409,
+                    "Finish active rides and offers before changing vehicle category",
+                )
+            audit(
+                db,
+                "driver.vehicle_category_verified",
+                "driver",
+                driver.id,
+                f"{driver.vehicle_category or 'unassigned'} -> {payload.vehicle_category}; registration={driver.vehicle_number}",
+            )
+            driver.vehicle_category = payload.vehicle_category
+    if payload.approved and (not driver.vehicle_category or not driver.vehicle_number):
+        raise HTTPException(
+            422, "Assign a verified vehicle category and registration before approval"
+        )
     driver.driver_approved = payload.approved
     audit(db, "driver.approval_changed", "driver", driver.id, str(payload.approved))
     db.commit()
@@ -201,6 +242,7 @@ def approve_driver(
         display_name=driver.display_name,
         phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
+        vehicle_category=driver.vehicle_category,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
     )
@@ -213,7 +255,12 @@ def suspend_driver(
     _: Principal = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
-    driver = db.get(User, driver_id)
+    driver = db.scalar(
+        select(User)
+        .where(User.id == driver_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if driver is None or driver.role != "driver":
         raise HTTPException(404, "Driver not found")
     driver.driver_suspended = payload.suspended
@@ -227,6 +274,7 @@ def suspend_driver(
         display_name=driver.display_name,
         phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
+        vehicle_category=driver.vehicle_category,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
     )

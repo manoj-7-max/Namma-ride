@@ -1,16 +1,18 @@
 """PostgreSQL smoke test proving a ride row lock permits one assignment only."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import issue_token
+from app.auth import Principal, issue_token
 from app.database import get_engine
 from app.main import app
 from app.models import Ride, User
+from app.routers.rides import accept_ride
 
 
 def main():
@@ -25,6 +27,7 @@ def main():
                 display_name=f"Concurrency driver {number}",
                 role="driver",
                 driver_approved=True,
+                vehicle_category="auto",
                 vehicle_number=f"TN19TEST{number}",
             )
             for number in (2, 3)
@@ -119,5 +122,62 @@ def main():
     )
 
 
+def check_stale_category():
+    engine = get_engine()
+    ready = Event()
+    changed = Event()
+    with Session(engine) as db:
+        customer = User(display_name="Race customer", role="customer")
+        driver = User(
+            display_name="Race driver",
+            role="driver",
+            driver_approved=True,
+            vehicle_category="auto",
+            vehicle_number="TN19RACE",
+        )
+        db.add_all([customer, driver])
+        db.flush()
+        ride = Ride(
+            customer_id=customer.id,
+            pickup="Station",
+            dropoff="Market",
+            distance_tenths_km=10,
+            estimated_fare_paise=5000,
+            vehicle_category="auto",
+            status="requested",
+        )
+        db.add(ride)
+        db.commit()
+        did, rid = driver.id, ride.id
+
+    def attempt():
+        with Session(engine) as db:
+            stale = db.get(User, did)
+            assert stale.vehicle_category == "auto"
+            principal = Principal(role="driver", user=stale)
+            ready.set()
+            assert changed.wait(10)
+            try:
+                accept_ride(rid, principal, db)
+            except HTTPException as error:
+                assert error.status_code == 409
+                return
+            raise AssertionError("Accepted with stale vehicle category")
+
+    with ThreadPoolExecutor(1) as executor:
+        result = executor.submit(attempt)
+        assert ready.wait(10)
+        with Session(engine) as db:
+            driver = db.scalar(select(User).where(User.id == did).with_for_update())
+            driver.vehicle_category = "car"
+            db.commit()
+        changed.set()
+        result.result(timeout=15)
+    with Session(engine) as db:
+        assert db.get(Ride, rid).driver_id is None
+    print("Stale Auto session rejected after committed Car verification")
+
+
 if __name__ == "__main__":
     main()
+    check_stale_category()

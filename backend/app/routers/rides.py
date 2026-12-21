@@ -74,8 +74,14 @@ def estimate_fare(
 def approved_driver(
     principal: Principal = Depends(require_role("driver")),
 ) -> Principal:
-    if not principal.user or not principal.user.driver_approved:
-        raise HTTPException(403, "Driver approval is required")
+    if (
+        not principal.user
+        or not principal.user.driver_approved
+        or principal.user.vehicle_category not in {"auto", "car"}
+    ):
+        raise HTTPException(
+            403, "Driver approval and verified vehicle category are required"
+        )
     return principal
 
 
@@ -229,6 +235,7 @@ def ride_requests(
         select(Ride)
         .where(
             Ride.status == "requested",
+            Ride.vehicle_category == principal.user.vehicle_category,
             Ride.driver_id.is_(None),
             Ride.id.not_in(rejected),
         )
@@ -239,7 +246,12 @@ def ride_requests(
         RideDispatch.status == "offered",
         RideDispatch.expires_at > utc_now(),
     )
-    offered = db.scalars(select(Ride).where(Ride.id.in_(offered_ids))).all()
+    offered = db.scalars(
+        select(Ride).where(
+            Ride.id.in_(offered_ids),
+            Ride.vehicle_category == principal.user.vehicle_category,
+        )
+    ).all()
     return [ride_out(ride) for ride in [*offered, *rides] if in_pilot_area(ride)]
 
 
@@ -278,7 +290,19 @@ def accept_ride(
     ):
         raise HTTPException(409, "Dispatch offer expired or was not assigned to driver")
     # A ride lock alone cannot protect one driver claiming two different rides.
-    db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
+    driver = db.scalar(
+        select(User)
+        .where(User.id == principal.user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if (
+        not driver.driver_approved
+        or not driver.is_active
+        or driver.driver_suspended
+        or driver.vehicle_category != ride.vehicle_category
+    ):
+        raise HTTPException(409, "Driver vehicle category does not match this booking")
     if db.scalar(
         select(Ride.id).where(
             Ride.driver_id == principal.user.id,

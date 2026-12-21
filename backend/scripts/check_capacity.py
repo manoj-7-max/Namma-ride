@@ -44,6 +44,7 @@ with Session(engine) as db:
                 email=f"test{i}@example.org",
                 role="driver" if driver else "customer",
                 driver_approved=driver,
+                vehicle_category=("car" if i % 2 else "auto") if driver else None,
                 vehicle_number=f"TN19TEST{i}" if driver else None,
             )
         )

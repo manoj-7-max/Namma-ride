@@ -1,4 +1,5 @@
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -65,10 +66,11 @@ def update_driver_location(
 def nearby_drivers(
     latitude: float = Query(ge=-90, le=90),
     longitude: float = Query(ge=-180, le=180),
+    vehicle_category: Literal["auto", "car"] = Query(default="auto"),
     _: Principal = Depends(require_role("customer")),
     db: Session = Depends(get_db),
 ):
-    candidates = current_driver_candidates(db, latitude, longitude)
+    candidates = current_driver_candidates(db, latitude, longitude, vehicle_category)
     return NearbyDriverSummary(
         available_count=len(candidates),
         nearest_distance_km=round(candidates[0][2], 2) if candidates else None,

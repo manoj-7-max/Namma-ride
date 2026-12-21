@@ -42,11 +42,11 @@ def admin_headers():
     return {"Authorization": f"Bearer {token}"}
 
 
-def approve(driver):
+def approve(driver, category="auto"):
     response = client.patch(
         f"/api/v1/admin/drivers/{driver['user']['id']}/approval",
         headers=admin_headers(),
-        json={"approved": True},
+        json={"approved": True, "vehicle_category": category, "vehicle_verified": True},
     )
     assert response.status_code == 200
 
@@ -277,6 +277,8 @@ def test_cancel_releases_driver_and_bike_cannot_book():
         dropoff_longitude=79.89,
     )
     for vehicle in ("bike", "auto", "car"):
+        if vehicle != "bike":
+            approve(driver, vehicle)
         response = client.post(
             "/api/v1/rides",
             headers=bearer(customer),

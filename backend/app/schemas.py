@@ -72,6 +72,7 @@ class UserOut(BaseModel):
     display_name: str
     role: str
     driver_approved: bool
+    vehicle_category: Literal["auto", "car"] | None = None
     vehicle_number: str | None
     is_active: bool = True
     driver_suspended: bool = False
@@ -164,6 +165,8 @@ class RideRatingUpdate(BaseModel):
 
 class ApprovalUpdate(BaseModel):
     approved: bool
+    vehicle_category: Literal["auto", "car"] | None = None
+    vehicle_verified: bool = Field(default=False, strict=True)
 
 
 class ActiveUpdate(BaseModel):
@@ -183,6 +186,7 @@ class CustomerOut(BaseModel):
 
 
 class DriverOut(BaseModel):
+    vehicle_category: Literal["auto", "car"] | None = None
     id: int
     display_name: str
     phone: str | None
