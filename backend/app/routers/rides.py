@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.auth import Principal, require_role, utc_now
 from app.config import get_settings
 from app.database import get_db
-from app.models import DriverLocation, Ride, RideDispatch, RideRejection
+from app.models import DriverLocation, Ride, RideDispatch, RideRejection, User
 from app.schemas import (
     FareEstimateOut,
     FareEstimateRequest,
@@ -89,6 +89,7 @@ def create_ride(
         raise HTTPException(
             422, "Pickup and drop-off must be inside the pilot service area"
         )
+    db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
     active_ride = db.scalar(
         select(Ride.id).where(
             Ride.customer_id == principal.user.id,
