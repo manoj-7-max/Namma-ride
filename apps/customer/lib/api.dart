@@ -107,6 +107,7 @@ class CustomerApi {
     required String pickup,
     required String dropoff,
     required double distance,
+    required double quotedFare,
     required double pickupLatitude,
     required double pickupLongitude,
     required double dropoffLatitude,
@@ -120,6 +121,8 @@ class CustomerApi {
       'pickup': pickup,
       'dropoff': dropoff,
       'estimated_distance_km': distance,
+      'route_required': true,
+      'quoted_fare_rupees': quotedFare,
       'pickup_latitude': pickupLatitude,
       'pickup_longitude': pickupLongitude,
       'dropoff_latitude': dropoffLatitude,
@@ -128,18 +131,34 @@ class CustomerApi {
     },
   )) as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> estimate({
-    required double distance,
-    required String vehicleCategory,
+  Future<Map<String, dynamic>> routeQuote({
+    required double pickupLatitude,
+    required double pickupLongitude,
+    required double dropoffLatitude,
+    required double dropoffLongitude,
   }) async => (await _send(
     'POST',
-    '/api/v1/rides/estimate',
+    '/api/v1/rides/route-quote',
     authenticated: true,
     body: {
-      'estimated_distance_km': distance,
-      'vehicle_category': vehicleCategory,
+      'pickup_latitude': pickupLatitude,
+      'pickup_longitude': pickupLongitude,
+      'dropoff_latitude': dropoffLatitude,
+      'dropoff_longitude': dropoffLongitude,
     },
   )) as Map<String, dynamic>;
+
+  Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
+    final data = await _send(
+      'GET',
+      Uri(
+        path: '/api/v1/places/search',
+        queryParameters: {'q': query},
+      ).toString(),
+      authenticated: true,
+    );
+    return (data['places'] as List).cast<Map<String, dynamic>>();
+  }
 
   Future<Map<String, dynamic>> rate(int id, int rating) async => (await _send(
     'PATCH',

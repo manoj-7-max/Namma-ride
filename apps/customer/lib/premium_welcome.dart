@@ -108,14 +108,6 @@ class PremiumWelcome extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text(
-                              isDriver ? 'Sign in to drive' : 'Sign in to ride',
-                              style: const TextStyle(
-                                color: Color(0xFF25233B),
-                                fontSize: 23,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
                             ...fields,
                             if (message.isNotEmpty) ...[
                               const SizedBox(height: 12),

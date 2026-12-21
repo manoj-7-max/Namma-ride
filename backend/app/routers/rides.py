@@ -9,6 +9,7 @@ from app.auth import Principal, require_role, utc_now
 from app.config import get_settings
 from app.database import get_db
 from app.models import DriverLocation, Ride, RideDispatch, RideRejection, User
+from app.road_routing import road_route
 from app.schemas import (
     FareEstimateOut,
     FareEstimateRequest,
@@ -16,6 +17,8 @@ from app.schemas import (
     RideOut,
     RideRatingUpdate,
     RideStatusUpdate,
+    RoadRouteQuoteOut,
+    RoadRouteQuoteRequest,
 )
 from app.service_area import point_allowed, ride_allowed
 from app.services import (
@@ -61,6 +64,8 @@ def estimate_fare(
     payload: FareEstimateRequest,
     _: Principal = Depends(require_role("customer")),
 ):
+    if get_settings().route_osrm_base_url:
+        raise HTTPException(409, "Use a map route for a fare estimate.")
     distance = round(payload.estimated_distance_km * 10)
     fare = fare_for(distance, payload.vehicle_category)
     return FareEstimateOut(
@@ -68,6 +73,34 @@ def estimate_fare(
         estimated_distance_km=distance / 10,
         estimated_fare_paise=fare,
         estimated_fare_rupees=fare / 100,
+    )
+
+
+@router.post("/rides/route-quote", response_model=RoadRouteQuoteOut)
+def quote_road_route(
+    payload: RoadRouteQuoteRequest,
+    _: Principal = Depends(require_role("customer")),
+):
+    settings = get_settings()
+    points = (
+        payload.pickup_latitude,
+        payload.pickup_longitude,
+        payload.dropoff_latitude,
+        payload.dropoff_longitude,
+    )
+    if not ride_allowed(settings.pilot_service_area, *points):
+        raise HTTPException(
+            422, "Pickup and drop-off must be inside the pilot service area"
+        )
+    route = road_route(settings.route_osrm_base_url, *points)
+    return RoadRouteQuoteOut(
+        distance_km=route.distance_km,
+        duration_minutes=route.duration_minutes,
+        fares={
+            category: fare_for(route.distance_tenths, category) / 100
+            for category in ("auto", "car")
+        },
+        route=route.points,
     )
 
 
@@ -97,6 +130,30 @@ def create_ride(
         raise HTTPException(
             422, "Pickup and drop-off must be inside the pilot service area"
         )
+    settings = get_settings()
+    if settings.route_osrm_base_url or payload.route_required:
+        points = (
+            payload.pickup_latitude,
+            payload.pickup_longitude,
+            payload.dropoff_latitude,
+            payload.dropoff_longitude,
+        )
+        if any(point is None for point in points):
+            raise HTTPException(422, "Select both pickup and drop-off on the map.")
+        # Resolve the route before taking the booking row lock.
+        route = road_route(settings.route_osrm_base_url, *points)
+        distance = route.distance_tenths
+        fare = fare_for(distance, payload.vehicle_category)
+        if payload.route_required and (
+            route.distance_km != payload.estimated_distance_km
+            or payload.quoted_fare_rupees is not None
+            and fare / 100 != payload.quoted_fare_rupees
+        ):
+            raise HTTPException(409, "The route estimate changed. Review the new fare.")
+    else:
+        # Backwards compatibility for explicitly unconfigured private-demo servers.
+        distance = round(payload.estimated_distance_km * 10)
+        fare = fare_for(distance, payload.vehicle_category)
     db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
     active_ride = db.scalar(
         select(Ride.id).where(
@@ -115,7 +172,6 @@ def create_ride(
     )
     if active_ride is not None:
         raise HTTPException(409, "Customer already has an active ride")
-    distance = round(payload.estimated_distance_km * 10)
     ride = Ride(
         customer_id=principal.user.id,
         pickup=payload.pickup.strip(),
@@ -125,7 +181,7 @@ def create_ride(
         dropoff_latitude=payload.dropoff_latitude,
         dropoff_longitude=payload.dropoff_longitude,
         distance_tenths_km=distance,
-        estimated_fare_paise=fare_for(distance, payload.vehicle_category),
+        estimated_fare_paise=fare,
         vehicle_category=payload.vehicle_category,
         payment_status="disabled",
         status="requested",

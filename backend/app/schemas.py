@@ -90,6 +90,8 @@ class RideCreate(BaseModel):
     dropoff: str = Field(min_length=3, max_length=200)
     estimated_distance_km: float = Field(gt=0, le=100)
     vehicle_category: VehicleCategory = "auto"
+    route_required: bool = False
+    quoted_fare_rupees: float | None = Field(default=None, gt=0)
     pickup_latitude: float | None = Field(default=None, ge=-90, le=90)
     pickup_longitude: float | None = Field(default=None, ge=-180, le=180)
     dropoff_latitude: float | None = Field(default=None, ge=-90, le=90)
@@ -108,6 +110,30 @@ class RideCreate(BaseModel):
         ):
             raise ValueError("All pickup and drop-off coordinates are required")
         return self
+
+
+class RoadRouteQuoteRequest(BaseModel):
+    pickup_latitude: float = Field(ge=-90, le=90)
+    pickup_longitude: float = Field(ge=-180, le=180)
+    dropoff_latitude: float = Field(ge=-90, le=90)
+    dropoff_longitude: float = Field(ge=-180, le=180)
+
+
+class RoadRouteQuoteOut(BaseModel):
+    distance_km: float
+    duration_minutes: int | None
+    fares: dict[Literal["auto", "car"], float]
+    route: list[tuple[float, float]]
+
+
+class PlaceResult(BaseModel):
+    label: str
+    latitude: float
+    longitude: float
+
+
+class PlaceSearchOut(BaseModel):
+    places: list[PlaceResult]
 
 
 class DriverLocationUpdate(BaseModel):

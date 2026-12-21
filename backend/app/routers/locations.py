@@ -9,11 +9,13 @@ from app.auth import Principal, require_role, utc_now
 from app.config import get_settings
 from app.database import get_db
 from app.models import DriverLocation, Ride
+from app.road_routing import search_places
 from app.routers.rides import approved_driver
 from app.schemas import (
     DriverLocationOut,
     DriverLocationUpdate,
     NearbyDriverSummary,
+    PlaceSearchOut,
 )
 from app.service_area import point_allowed
 from app.services import current_driver_candidates
@@ -93,3 +95,19 @@ def assigned_driver_location(
     if not location:
         raise HTTPException(404, "Driver location is not available")
     return location
+
+
+@router.get("/places/search", response_model=PlaceSearchOut)
+def find_places(
+    q: str = Query(min_length=3, max_length=100),
+    _: Principal = Depends(require_role("customer")),
+):
+    q = q.strip()
+    if len(q) < 3 or any(ord(char) < 32 for char in q):
+        raise HTTPException(422, "Enter at least three characters for place search.")
+    settings = get_settings()
+    return PlaceSearchOut(
+        places=search_places(
+            settings.place_photon_base_url, settings.pilot_service_area, q
+        )
+    )
