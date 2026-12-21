@@ -40,6 +40,7 @@ void main() {
           final data = jsonDecode(request.body) as Map;
           expect(data['email'], 'returning@example.com');
           expect(data.containsKey('display_name'), isFalse);
+          expect(data.containsKey('contact_phone'), isFalse);
           expect(data.containsKey('vehicle_number'), isFalse);
           return http.Response('{"challenge_id":5}', 200);
         case '/api/v1/auth/email/verify':
@@ -82,11 +83,9 @@ void main() {
 
     await tester.pumpWidget(freshApp());
     await tester.pumpAndSettle();
-    expect(find.text('Mobile number'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, '9876543210');
-    await press('Continue');
+    expect(find.text('Email address'), findsOneWidget);
     await tester.enterText(
-      find.byType(TextField).at(1),
+      find.byType(TextField).first,
       'returning@example.com',
     );
     await press('Email me a sign-in code');
@@ -126,7 +125,7 @@ void main() {
       requests.any((request) => request.url.path == '/api/v1/auth/logout'),
       isTrue,
     );
-    expect(find.text('Mobile number'), findsOneWidget);
+    expect(find.text('Email address'), findsOneWidget);
 
     vault.value = saved;
     invalid = true;
@@ -135,7 +134,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(vault.value, isNull);
     expect(find.byTooltip('Log out'), findsNothing);
-    expect(find.text('Mobile number'), findsOneWidget);
+    expect(find.text('Email address'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

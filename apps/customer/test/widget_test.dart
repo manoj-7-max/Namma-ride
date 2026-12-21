@@ -18,6 +18,8 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(430, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     var requests = 0;
+    var quoteRequests = 0;
+    var expectQuoteFailure = true;
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/otp/request')) {
         requests++;
@@ -43,7 +45,49 @@ void main() {
           200,
         );
       }
+      if (request.url.path == '/api/v1/places/search') {
+        final pickup = request.url.queryParameters['q'] == 'Bus Stand';
+        return http.Response(
+          jsonEncode({
+            'places': [
+              {
+                'label': pickup
+                    ? 'Madurantakam Bus Stand'
+                    : 'Madurantakam Railway Station',
+                'latitude': pickup ? 12.508 : 12.515,
+                'longitude': pickup ? 79.884 : 79.89,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      if (request.url.path == '/api/v1/rides/route-quote') {
+        quoteRequests++;
+        final payload = jsonDecode(request.body) as Map;
+        expect(payload['pickup_latitude'], 12.508);
+        expect(payload['dropoff_longitude'], 79.89);
+        expect(payload.containsKey('estimated_distance_km'), isFalse);
+        if (expectQuoteFailure) return http.Response('{}', 503);
+        return http.Response(
+          jsonEncode({
+            'distance_km': 3.6,
+            'fares': {'auto': 95.0, 'car': 168.0},
+            'route': [
+              [12.508, 79.884],
+              [12.515, 79.89],
+            ],
+            'duration_minutes': 8,
+          }),
+          200,
+        );
+      }
       if (request.url.path == '/api/v1/rides' && request.method == 'POST') {
+        final payload = jsonDecode(request.body) as Map;
+        expect(payload['route_required'], isTrue);
+        expect(payload['estimated_distance_km'], 3.6);
+        expect(payload['quoted_fare_rupees'], 95.0);
+        expect(payload['vehicle_category'], 'auto');
         return http.Response(
           jsonEncode({
             'id': 3,
@@ -85,24 +129,43 @@ void main() {
     await tester.tap(find.text('Verify and sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Vanakkam, Anbu!'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).at(0), 'Bus Stand');
-    await tester.enterText(find.byType(TextField).at(1), 'Railway Station');
-    await tester.scrollUntilVisible(
-      find.text('Estimated distance (km)'),
-      250,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
+    expect(find.text('Estimated distance (km)'), findsNothing);
+    Future<void> choosePlace(String key, String query, String result) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('trip-place-query')), query);
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(result));
+      await tester.pumpAndSettle();
+    }
+
+    await choosePlace('pickup-place', 'Bus Stand', 'Madurantakam Bus Stand');
+    expect(quoteRequests, 0);
+    await choosePlace(
+      'dropoff-place',
+      'Railway Station',
+      'Madurantakam Railway Station',
+    );
+    expect(quoteRequests, 1);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Request demo ride'),
           )
-          .first,
+          .onPressed,
+      isNull,
     );
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Estimated distance (km)'),
-      '3',
-    );
-    await tester.ensureVisible(find.text('Request demo ride'));
-    await tester.tap(find.text('Request demo ride'));
+    expectQuoteFailure = false;
+    await tester.ensureVisible(find.text('Retry fare'));
+    await tester.tap(find.text('Retry fare'));
+    await tester.pumpAndSettle();
+    expect(quoteRequests, 2);
+    expect(find.textContaining('3.6 km by road'), findsOneWidget);
+    await tester.ensureVisible(find.text('Bike'));
+    final bike = find.widgetWithText(ListTile, 'Bike');
+    expect(tester.widget<ListTile>(bike).enabled, isFalse);
+    await tester.tap(find.text('Request Auto · ₹95'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Estimated fare ₹95'), findsOneWidget);
   });

@@ -63,7 +63,6 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   bool approved = false;
   bool busy = false;
   bool showEmailStep = false;
-  bool showEmailProfile = false;
   bool signingUp = false;
   bool restoringSession = false;
   bool restoreUnavailable = false;
@@ -213,7 +212,6 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     setState(() {
       api = null;
       showEmailStep = false;
-      showEmailProfile = false;
       signingUp = false;
       emailOtpSession = false;
       googleLinked = false;
@@ -257,8 +255,8 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   Future<void> requestReturningOtp() => run(sendReturningOtp);
 
   Future<void> sendReturningOtp() async {
-    if (phone.text.trim().isEmpty) {
-      setState(() => message = 'Enter your email to continue.');
+    if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(phone.text.trim())) {
+      setState(() => message = 'Enter a valid email address.');
       return;
     }
     if (!supportsSecureSession) {
@@ -278,8 +276,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       if (error.statusCode != 404) rethrow;
       if (!mounted) return;
       setState(() {
-        showEmailProfile = true;
-        message = 'This server still needs your profile details before sending a code.';
+        message = 'Sign-in is temporarily unavailable. Please try again later.';
       });
     }
   }
@@ -299,6 +296,15 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       return;
     }
     if (widget.emailSignIn) {
+      if (!supportsSecureSession ||
+          !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(phone.text.trim())) {
+        setState(() {
+          message = supportsSecureSession
+              ? 'Enter a valid email address.'
+              : 'A secure sign-in server is required.';
+        });
+        return;
+      }
       final digits = contactPhone.text.replaceAll(RegExp(r'[^0-9]'), '');
       if (digits.length < 10 || digits.length > 15) {
         setState(() => message = 'Enter a valid mobile number.');
@@ -307,9 +313,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     }
     api = DriverApi(server.text, httpClient, emailSignIn: widget.emailSignIn);
     final result = await api!.requestOtp(
-      phone.text,
-      name.text,
-      vehicle.text,
+      phone.text.trim(),
+      name.text.trim(),
+      vehicle.text.trim(),
       contactPhone: contactPhone.text.trim().isEmpty
           ? null
           : contactPhone.text.trim(),
@@ -324,12 +330,16 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   });
 
   Future<void> verifyOtp() => run(() async {
-    if (challengeId == null || otp.text.length != 6) {
+    if (challengeId == null || !RegExp(r'^\d{6}$').hasMatch(otp.text)) {
       setState(() => message = 'Enter the six-digit OTP.');
       return;
     }
     try {
-      final result = await api!.verifyOtp(challengeId!, phone.text, otp.text);
+      final result = await api!.verifyOtp(
+        challengeId!,
+        phone.text.trim(),
+        otp.text,
+      );
       await finishSignIn(result, emailOtp: widget.emailSignIn);
     } on ApiException catch (error) {
       if (!widget.emailSignIn ||
@@ -341,9 +351,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       setState(() {
         challengeId = null;
         signingUp = true;
-        showEmailProfile = true;
+        showEmailStep = false;
         otp.clear();
-        message = 'Create an account to continue. Then request a fresh code.';
+        message = 'No account yet. Add your driver details to create one.';
       });
     }
   });
@@ -683,6 +693,20 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       ),
     if (challengeId == null) ...[
       if (widget.emailSignIn) ...[
+        Text(
+          signingUp ? 'Create a driver account' : 'Welcome back, driver',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          !signingUp
+              ? 'Enter your email to receive a six-digit code.'
+              : (showEmailStep
+                    ? 'Step 2 of 2 · Your profile and vehicle'
+                    : 'Step 1 of 2 · Your contact number'),
+        ),
+      ],
+      if (widget.emailSignIn && signingUp && !showEmailStep) ...[
         const SizedBox(height: 10),
         TextField(
           controller: contactPhone,
@@ -697,10 +721,14 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
         const SizedBox(height: 8),
         const Text('We send your sign-in code to your email, not SMS.'),
       ],
-      const SizedBox(height: 8),
-      if (!widget.emailSignIn || showEmailStep)
+      const SizedBox(height: 10),
+      if (!widget.emailSignIn || !signingUp || showEmailStep)
         TextField(
           controller: phone,
+          enabled: !busy,
+          autofillHints: widget.emailSignIn
+              ? const [AutofillHints.email]
+              : null,
           keyboardType: widget.emailSignIn
               ? TextInputType.emailAddress
               : TextInputType.phone,
@@ -711,13 +739,22 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
             ),
           ),
         ),
-      if (widget.emailSignIn && !showEmailStep) ...[
+      if (widget.emailSignIn && signingUp && !showEmailStep) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : continueFromMobile,
           child: const Text('Continue'),
         ),
-      ] else if (widget.emailSignIn && !showEmailProfile) ...[
+        TextButton(
+          onPressed: busy
+              ? null
+              : () => setState(() {
+                  signingUp = false;
+                  message = '';
+                }),
+          child: const Text('Back to sign in'),
+        ),
+      ] else if (widget.emailSignIn && !signingUp) ...[
         const SizedBox(height: 12),
         FilledButton(
           onPressed: busy ? null : requestReturningOtp,
@@ -728,30 +765,48 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
               ? null
               : () => setState(() {
                   signingUp = true;
-                  showEmailProfile = true;
+                  showEmailStep = false;
                   message = 'Enter your details to create an account.';
                 }),
           child: const Text('Create an account'),
         ),
       ] else ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         TextField(
           controller: name,
+          enabled: !busy,
+          textCapitalization: TextCapitalization.words,
           decoration: const InputDecoration(labelText: 'Driver name'),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         TextField(
           controller: vehicle,
+          enabled: !busy,
+          textCapitalization: TextCapitalization.characters,
           decoration: const InputDecoration(labelText: 'Vehicle number'),
         ),
-        const SizedBox(height: 8),
+        if (widget.emailSignIn) ...[
+          const SizedBox(height: 8),
+          const Text('Admin approval is required before you can accept rides.'),
+        ],
+        const SizedBox(height: 10),
+        if (widget.emailSignIn && signingUp)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    showEmailStep = false;
+                    message = '';
+                  }),
+            child: const Text('Edit mobile number'),
+          ),
         if (widget.emailSignIn && signingUp)
           TextButton(
             onPressed: busy
                 ? null
                 : () => setState(() {
                     signingUp = false;
-                    showEmailProfile = false;
+                    showEmailStep = false;
                     message = '';
                   }),
             child: const Text('Back to sign in'),
@@ -764,7 +819,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           ),
         ),
       ],
-      if (widget.emailSignIn) ...[
+      if (widget.emailSignIn && !signingUp && googleSignInAvailable) ...[
         const SizedBox(height: 12),
         Tooltip(
           message: googleSignInAvailable
@@ -780,12 +835,15 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
     ],
     if (challengeId != null) ...[
       Text('Code requested for ${phone.text.trim()}'),
-      const SizedBox(height: 8),
+      const SizedBox(height: 10),
       TextField(
         controller: otp,
+        enabled: !busy,
+        autofillHints: const [AutofillHints.oneTimeCode],
         keyboardType: TextInputType.number,
         decoration: const InputDecoration(labelText: 'Six-digit OTP'),
       ),
+      const SizedBox(height: 10),
       FilledButton(
         onPressed: busy ? null : verifyOtp,
         child: const Text('Verify and sign in'),
@@ -806,7 +864,7 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
           TextButton(
             onPressed: busy
                 ? null
-                : widget.emailSignIn && !showEmailProfile
+                : widget.emailSignIn && !signingUp
                 ? requestReturningOtp
                 : requestOtp,
             child: const Text('Request new code'),
