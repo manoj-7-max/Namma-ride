@@ -37,6 +37,8 @@ jobs:
       - name: Generate an ephemeral OTP encryption key
         run: python -c 'from cryptography.fernet import Fernet; print("PILOT_OTP_ENCRYPTION_KEY=" + Fernet.generate_key().decode())' >> "$GITHUB_ENV"
       - run: ruff check app tests migrations scripts ../scripts/init_env.py
+      - run: python -m unittest discover -s ../scripts/tests -v
+      - run: ruff check --config pyproject.toml ../scripts/verify_android_apk.py ../scripts/tests
       - run: pytest -q
       - run: alembic upgrade head
       - run: python scripts/check_database.py

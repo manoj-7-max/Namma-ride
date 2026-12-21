@@ -17,11 +17,13 @@ on:
       - 'apps/customer/**'
       - 'apps/driver/**'
       - '.github/workflows/android-apk.yml'
+      - 'scripts/verify_android_apk.py'
 
 permissions:
   contents: read
 
 env:
+  NAMMA_SIGNING_MODE: testing
   FLUTTER_VERSION: '3.50.0'
   PILOT_API_BASE_URL: 'https://api.manojbusinesssolutions.in'
 
@@ -51,14 +53,33 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      - name: Verify production signing refuses missing keys
+        env:
+          NAMMA_SIGNING_MODE: production
+        run: |
+          if flutter build apk --release --flavor pilot > signing-guard.log 2>&1; then
+            echo 'Production build unexpectedly accepted missing keys.' >&2
+            exit 1
+          fi
+          grep -F 'Missing signing environment variable NAMMA_ANDROID_KEYSTORE_PATH' signing-guard.log
+          rm signing-guard.log
+      - name: Verify release signing requires an explicit mode
+        run: |
+          if env -u NAMMA_SIGNING_MODE flutter build apk --release --flavor pilot > signing-mode.log 2>&1; then
+            echo 'Release build unexpectedly accepted an unspecified signing mode.' >&2
+            exit 1
+          fi
+          grep -F 'Release builds require NAMMA_SIGNING_MODE=testing or production' signing-mode.log
+          rm signing-mode.log
       - run: flutter build apk --release --flavor pilot --dart-define=API_BASE_URL=${PILOT_API_BASE_URL} --dart-define=EMAIL_SIGN_IN=true
       - name: Name APK and create checksum
         run: |
           cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Customer.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --print-certs NammaRide-Customer.apk
+          python ../../scripts/verify_android_apk.py --apk NammaRide-Customer.apk --build-tools "$tools" --package in.nammaride.namma_ride_customer.pilot --testing
           "$tools/aapt" dump badging NammaRide-Customer.apk > badging.txt
-          grep -F "package: name='in.nammaride.namma_ride_customer.pilot' versionCode='7' versionName='0.4.2'" badging.txt
+          grep -F "package: name='in.nammaride.namma_ride_customer.pilot' versionCode='8' versionName='0.4.3'" badging.txt
           grep -E '^application:|^uses-permission:' badging.txt
           if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION' badging.txt; then exit 1; fi
           echo "Testing only. Debug certificate, no production upgrade guarantee." >> "$GITHUB_STEP_SUMMARY"
@@ -97,14 +118,33 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+      - name: Verify production signing refuses missing keys
+        env:
+          NAMMA_SIGNING_MODE: production
+        run: |
+          if flutter build apk --release --flavor pilot > signing-guard.log 2>&1; then
+            echo 'Production build unexpectedly accepted missing keys.' >&2
+            exit 1
+          fi
+          grep -F 'Missing signing environment variable NAMMA_ANDROID_KEYSTORE_PATH' signing-guard.log
+          rm signing-guard.log
+      - name: Verify release signing requires an explicit mode
+        run: |
+          if env -u NAMMA_SIGNING_MODE flutter build apk --release --flavor pilot > signing-mode.log 2>&1; then
+            echo 'Release build unexpectedly accepted an unspecified signing mode.' >&2
+            exit 1
+          fi
+          grep -F 'Release builds require NAMMA_SIGNING_MODE=testing or production' signing-mode.log
+          rm signing-mode.log
       - run: flutter build apk --release --flavor pilot --dart-define=API_BASE_URL=${PILOT_API_BASE_URL} --dart-define=EMAIL_SIGN_IN=true
       - name: Name APK and create checksum
         run: |
           cp build/app/outputs/flutter-apk/app-pilot-release.apk NammaRide-Driver.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --print-certs NammaRide-Driver.apk
+          python ../../scripts/verify_android_apk.py --apk NammaRide-Driver.apk --build-tools "$tools" --package in.nammaride.namma_ride_driver.pilot --testing
           "$tools/aapt" dump badging NammaRide-Driver.apk > badging.txt
-          grep -F "package: name='in.nammaride.namma_ride_driver.pilot' versionCode='7' versionName='0.4.2'" badging.txt
+          grep -F "package: name='in.nammaride.namma_ride_driver.pilot' versionCode='8' versionName='0.4.3'" badging.txt
           grep -E '^application:|^uses-permission:' badging.txt
           if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION' badging.txt; then exit 1; fi
           echo "Testing only. Debug certificate, no production upgrade guarantee." >> "$GITHUB_STEP_SUMMARY"
