@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 
 const useEmailSignIn = bool.fromEnvironment('EMAIL_SIGN_IN');
 
+typedef PlaceList = List<Map<String, dynamic>>;
+
 class ApiException implements Exception {
   ApiException(this.message, {this.statusCode});
   final String message;
@@ -148,12 +150,13 @@ class CustomerApi {
     },
   )) as Map<String, dynamic>;
 
-  Future<List<Map<String, dynamic>>> searchPlaces(String query) async {
+  Future<PlaceList> searchPlaces(String q, {bool dropoff = false}) async {
+    final selection = dropoff ? 'dropoff' : 'pickup';
     final data = await _send(
       'GET',
       Uri(
         path: '/api/v1/places/search',
-        queryParameters: {'q': query},
+        queryParameters: {'q': q, 'selection': selection},
       ).toString(),
       authenticated: true,
     );

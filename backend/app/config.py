@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.pilot_pois import load_pilot_pois
 from app.road_routing import validate_provider_base
-from app.service_area import parse_service_area
+from app.service_area import PolygonServiceArea, parse_service_area
 
 
 class Settings(BaseSettings):
@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     otp_request_window_seconds: int = Field(default=900, ge=60, le=3600)
     jwt_ttl_minutes: int = Field(default=720, ge=15, le=1440)
     pilot_service_area: str = ""
+    pilot_pickup_only: bool = False
+    pilot_return_pickup_area: str = ""
     route_osrm_base_url: str = ""
     place_photon_base_url: str = ""
     pilot_poi_catalog_json: str = ""
@@ -69,7 +71,7 @@ class Settings(BaseSettings):
         load_pilot_pois(value)
         return value.strip()
 
-    @field_validator("pilot_service_area")
+    @field_validator("pilot_service_area", "pilot_return_pickup_area")
     @classmethod
     def validate_service_area(cls, value: str) -> str:
         parse_service_area(value)
@@ -100,6 +102,24 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_distinct_admin_keys(self):
+        if self.pilot_pickup_only and not (
+            self.pilot_service_area and self.route_osrm_base_url
+        ):
+            raise ValueError(
+                "PILOT_PICKUP_ONLY requires a pickup boundary and road routing"
+            )
+        if self.pilot_return_pickup_area and (
+            not self.pilot_pickup_only
+            or not isinstance(
+                parse_service_area(self.pilot_return_pickup_area), PolygonServiceArea
+            )
+            or not isinstance(
+                parse_service_area(self.pilot_service_area), PolygonServiceArea
+            )
+        ):
+            raise ValueError(
+                "Return pickup requires pickup-only mode and two approved polygons"
+            )
         if secrets_equal(self.admin_api_key, self.pilot_otp_admin_api_key):
             raise ValueError("Pilot OTP and general administrator keys must differ")
         return self

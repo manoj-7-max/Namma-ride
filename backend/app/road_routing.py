@@ -3,7 +3,7 @@
 import http.client
 import json
 from dataclasses import dataclass
-from math import cos, isfinite, radians
+from math import isfinite
 from threading import BoundedSemaphore
 from urllib.parse import urlencode, urlsplit
 
@@ -173,31 +173,40 @@ def road_route(
     return RoadRoute(max(0.001, round(metres / 1000, 3)), duration_minutes, points)
 
 
-def search_places(base: str, service_area: str, query: str) -> list[dict]:
+def search_places(
+    base: str,
+    service_area: str,
+    query: str,
+    *,
+    allow_outside: bool = False,
+    return_config: str = "",
+) -> list[dict]:
     if not base:
         raise HTTPException(
             503, "Place search is not set up. Select a point on the map."
         )
     area = parse_service_area(service_area) or DEFAULT_SEARCH_AREA
-    delta_lat = area.radius_km / 110
-    delta_lon = delta_lat / max(0.01, cos(radians(area.latitude)))
-    bbox = (
-        max(-180, area.longitude - delta_lon),
-        max(-90, area.latitude - delta_lat),
-        min(180, area.longitude + delta_lon),
-        min(90, area.latitude + delta_lat),
-    )
-    params = urlencode(
-        {
-            "q": query,
-            "limit": 8,
-            "lat": area.latitude,
-            "lon": area.longitude,
-            "bbox": ",".join(f"{value:.6f}" for value in bbox),
-            "countrycode": "IN",
-        }
-    )
-    result = provider_json(base, "/api?" + params)
+    extra = parse_service_area(return_config)
+    params = {
+        "q": query,
+        "limit": 8,
+        "lat": area.latitude,
+        "lon": area.longitude,
+        "countrycode": "IN",
+    }
+    if not allow_outside:
+        bounds = area.search_bounds
+        if extra is not None:
+            other = extra.search_bounds
+            bounds = (
+                min(bounds[0], other[0]),
+                min(bounds[1], other[1]),
+                max(bounds[2], other[2]),
+                max(bounds[3], other[3]),
+            )
+        params["bbox"] = ",".join(f"{value:.6f}" for value in bounds)
+    query_string = urlencode(params)
+    result = provider_json(base, "/api?" + query_string)
     features = result.get("features")
     if not isinstance(features, list):
         raise HTTPException(
@@ -212,7 +221,11 @@ def search_places(base: str, service_area: str, query: str) -> list[dict]:
         if not isinstance(geometry, dict) or not isinstance(properties, dict):
             continue
         point = lat_long(geometry.get("coordinates"))
-        if not point or not area.contains(*point):
+        if not point or (
+            not allow_outside
+            and not area.contains(*point)
+            and (extra is None or not extra.contains(*point))
+        ):
             continue
         parts = []
         for key in ("name", "street", "city", "district"):

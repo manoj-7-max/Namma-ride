@@ -547,7 +547,7 @@ class _CustomerHomeState extends State<CustomerHome> {
       useSafeArea: true,
       builder: (_) => TripPicker(
         title: isPickup ? 'Choose pickup' : 'Where to?',
-        search: client.searchPlaces,
+        search: (query) => client.searchPlaces(query, dropoff: !isPickup),
       ),
     );
     if (!mounted || api != client) return;

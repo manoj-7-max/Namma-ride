@@ -121,14 +121,26 @@ def match_rank(query: tuple[str, ...], candidate: tuple[str, ...]) -> int | None
     return None
 
 
-def search_catalog(config: str, service_area: str, query: str) -> list[dict]:
+def search_catalog(
+    config: str,
+    service_area: str,
+    query: str,
+    *,
+    allow_outside: bool = False,
+    return_config: str = "",
+) -> list[dict]:
     area = parse_service_area(service_area) or DEFAULT_SEARCH_AREA
+    extra = parse_service_area(return_config)
     words = normalized_words(query)
     if not words or len(words) > 12:
         return []
     ranked = []
     for poi in load_pilot_pois(config):
-        if not area.contains(poi.latitude, poi.longitude):
+        if (
+            not allow_outside
+            and not area.contains(poi.latitude, poi.longitude)
+            and (extra is None or not extra.contains(poi.latitude, poi.longitude))
+        ):
             continue
         label_words = normalized_words(poi.label)
         ranks = [
