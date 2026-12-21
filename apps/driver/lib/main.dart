@@ -196,10 +196,19 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
   bool get loggedIn => api?.token != null;
   Future<void> signOut() async {
     final cleared = await clearStoredSession();
-    if (online) await setOnline(false);
+    locationTimer?.cancel();
     if (!mounted) return;
     reconnectTimer?.cancel();
     await liveEvents?.cancel();
+    var revoked = false;
+    try {
+      await api?.logout().timeout(const Duration(seconds: 4));
+      revoked = true;
+    } on ApiException catch (error) {
+      revoked = error.statusCode == 401;
+    } catch (_) {
+      // Local sign-out must still finish if the API is unreachable.
+    }
     if (!mounted) return;
     setState(() {
       api = null;
@@ -224,6 +233,9 @@ class _DriverHomeState extends State<DriverHome> with WidgetsBindingObserver {
       otp.clear();
       vehicle.clear();
       message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      if (cleared && !revoked) {
+        message = 'Signed out here. Server logout could not be confirmed.';
+      }
       restoreUnavailable = !cleared;
     });
   }

@@ -209,6 +209,15 @@ class _CustomerHomeState extends State<CustomerHome> {
     if (!mounted) return;
     reconnectTimer?.cancel();
     await liveEvents?.cancel();
+    var revoked = false;
+    try {
+      await api?.logout().timeout(const Duration(seconds: 4));
+      revoked = true;
+    } on ApiException catch (error) {
+      revoked = error.statusCode == 401;
+    } catch (_) {
+      // Local sign-out must still finish if the API is unreachable.
+    }
     if (!mounted) return;
     setState(() {
       api = null;
@@ -235,6 +244,9 @@ class _CustomerHomeState extends State<CustomerHome> {
       otp.clear();
       fareEstimate = null;
       message = cleared ? 'Signed out.' : 'Signed out here, but secure storage could not be cleared. Retry below.';
+      if (cleared && !revoked) {
+        message = 'Signed out here. Server logout could not be confirmed.';
+      }
       restoreUnavailable = !cleared;
     });
   }

@@ -1,6 +1,6 @@
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -19,7 +19,13 @@ from app.auth import (
 from app.config import get_settings
 from app.database import get_db
 from app.email_delivery import send_sign_in_code
-from app.models import OTPChallenge, PilotOTPDelivery, PilotOTPRecipient, User
+from app.models import (
+    OTPChallenge,
+    PilotOTPDelivery,
+    PilotOTPRecipient,
+    RevokedSession,
+    User,
+)
 from app.pilot_otp import encrypt_otp
 from app.schemas import OTPRequest, OTPVerify, TokenOut, UserOut, normalize_phone
 
@@ -63,6 +69,27 @@ class EmailOTPVerify(BaseModel):
 class ReturningEmailOTPRequest(BaseModel):
     email: EmailStr
     role: Literal["customer", "driver"]
+
+
+@router.post("/logout", status_code=204)
+def logout(
+    principal: Principal = Depends(require_role("customer", "driver")),
+    db: Session = Depends(get_db),
+):
+    db.scalar(select(User.id).where(User.id == principal.user.id).with_for_update())
+    db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= utc_now()))
+    if not db.get(RevokedSession, principal.digest):
+        db.add(
+            RevokedSession(
+                digest=principal.digest,
+                expires_at=datetime.fromtimestamp(principal.expires_at, UTC).replace(
+                    tzinfo=None
+                ),
+            )
+        )
+    if principal.role == "driver" and principal.user.location:
+        principal.user.location.available = False
+    db.commit()
 
 
 @router.get("/session", response_model=UserOut)

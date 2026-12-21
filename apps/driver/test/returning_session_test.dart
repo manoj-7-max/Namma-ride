@@ -51,6 +51,10 @@ void main() {
             jsonEncode({'access_token': 'test-token', 'user': user}),
             200,
           );
+        case '/api/v1/auth/logout':
+          expect(request.method, 'POST');
+          expect(request.headers['authorization'], 'Bearer test-token');
+          return http.Response('', 204);
         case '/api/v1/auth/session':
           expect(request.headers['authorization'], 'Bearer test-token');
           return invalid
@@ -118,6 +122,10 @@ void main() {
     await tester.tap(find.byTooltip('Log out'));
     await tester.pumpAndSettle();
     expect(vault.value, isNull);
+    expect(
+      requests.any((request) => request.url.path == '/api/v1/auth/logout'),
+      isTrue,
+    );
     expect(find.text('Mobile number'), findsOneWidget);
 
     vault.value = saved;

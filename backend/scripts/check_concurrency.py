@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import issue_token
@@ -80,6 +81,39 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as executor:
         results = list(executor.map(book, range(2)))
     assert sorted(results) == [201, 409], results
+    with Session(engine) as db:
+        second = User(
+            phone="+919000000004", display_name="Second customer", role="customer"
+        )
+        db.add(second)
+        db.flush()
+        db.add(
+            Ride(
+                customer_id=second.id,
+                pickup="Other pickup",
+                dropoff="Other dropoff",
+                distance_tenths_km=10,
+                estimated_fare_paise=6500,
+                status="requested",
+            )
+        )
+        db.commit()
+        pending = list(db.scalars(select(Ride.id).where(Ride.status == "requested")))
+        assert len(pending) == 2
+
+    def claim_as_same_driver(target: int) -> int:
+        with TestClient(app) as client:
+            barrier.wait()
+            return client.post(
+                f"/api/v1/driver/requests/{target}/accept",
+                headers={
+                    "Authorization": f"Bearer {issue_token('driver', driver_ids[0])}"
+                },
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(claim_as_same_driver, pending))
+    assert sorted(results) == [200, 409], results
     print(
         "PostgreSQL API concurrency passed: one assignment and one booking committed."
     )

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import User
+from app.models import RevokedSession, User
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -23,6 +23,7 @@ class Principal:
     user: User | None
     permissions: frozenset[str] = frozenset()
     method: str | None = None
+    digest: str | None = None
     issued_at: int | None = None
     expires_at: int | None = None
     google_version: int | None = None
@@ -57,6 +58,7 @@ def issue_token(
         "role": role,
         "iss": "namma-ride-private-test",
         "iat": now,
+        "jti": secrets.token_urlsafe(24),
         "exp": now + timedelta(minutes=ttl_minutes or settings.jwt_ttl_minutes),
         "permissions": list(permissions),
         "amr": method,
@@ -105,6 +107,7 @@ def current_principal(
             get_settings().jwt_secret.get_secret_value(),
             algorithms=["HS256"],
             issuer="namma-ride-private-test",
+            options={"require": ["exp"]},
         )
         role, subject = payload["role"], payload["sub"]
         permissions = frozenset(payload.get("permissions", []))
@@ -112,6 +115,11 @@ def current_principal(
         raise HTTPException(401, "Invalid or expired token") from None
     if role == "admin" and subject == "admin":
         return Principal(role="admin", user=None, permissions=permissions)
+    # Hash the signed header and payload, independent of signature encoding.
+    signed = credentials.credentials.rsplit(".", 1)[0]
+    digest = hashlib.sha256(signed.encode()).hexdigest()
+    if db.get(RevokedSession, digest):
+        raise HTTPException(401, "Session ended")
     user = db.get(User, int(subject)) if str(subject).isdigit() else None
     if user is None or user.role != role:
         raise HTTPException(401, "User no longer exists")
@@ -122,6 +130,7 @@ def current_principal(
     principal = Principal(
         role=role,
         user=user,
+        digest=digest,
         method=payload.get("amr"),
         issued_at=payload.get("iat"),
         expires_at=payload.get("exp"),

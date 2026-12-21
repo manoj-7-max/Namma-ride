@@ -21,6 +21,14 @@ class CustomerApi {
 
   String get base => baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  Future<void> logout() async {
+    try {
+      await _send('POST', '/api/v1/auth/logout', authenticated: true);
+    } finally {
+      token = null;
+    }
+  }
+
   Future<Map<String, dynamic>> googleLogin(String idToken) async {
     final result = await _send(
       'POST',

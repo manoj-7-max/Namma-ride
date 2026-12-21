@@ -199,7 +199,7 @@ def approve_driver(
     return DriverOut(
         id=driver.id,
         display_name=driver.display_name,
-        phone=driver.phone,
+        phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
@@ -225,7 +225,7 @@ def suspend_driver(
     return DriverOut(
         id=driver.id,
         display_name=driver.display_name,
-        phone=driver.phone,
+        phone=driver.contact_phone or driver.phone,
         vehicle_number=driver.vehicle_number,
         approved=driver.driver_approved,
         suspended=driver.driver_suspended,
@@ -267,7 +267,7 @@ def set_customer_active(
     return CustomerOut(
         id=customer.id,
         display_name=customer.display_name,
-        phone=customer.phone,
+        phone=customer.contact_phone or customer.phone,
         active=customer.is_active,
         created_at=customer.created_at,
     )

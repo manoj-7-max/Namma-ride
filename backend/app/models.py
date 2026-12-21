@@ -216,3 +216,9 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(), server_default=func.now(), index=True
     )
+
+
+class RevokedSession(Base):
+    __tablename__ = "revoked_sessions"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(), index=True)
